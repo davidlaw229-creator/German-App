@@ -235,30 +235,38 @@ sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text.includes('redo less
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 
-// Hold-to-talk mode
+// Hold-to-talk, chosen on the main screen
 await page.waitForTimeout(1200);
-await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('gt.settings') ?? '{}'); localStorage.setItem('gt.settings', JSON.stringify({ ...s, talkMode: 'hold' })); });
 await page.selectOption('.part > select', '');
+(await page.isVisible('.talkmode')) ? ok('talk mode switch on front page') : fail('no talk mode switch');
+await page.click('.talkmode button[data-mode="hold"]');
 n0 = sockets.length;
 await page.click('button.big:has-text("Start")');
 for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
 const hs = sockets.at(-1);
-hs.sent[0].setup.realtimeInputConfig.automaticActivityDetection.disabled === true ? ok('hold mode turns off automatic detection') : fail('hold setup wrong');
-(await page.isVisible('button.big.talk')) ? ok('Talk button shown') : fail('no Talk button');
-await page.waitForTimeout(500);
-const audioBefore = hs.sent.filter((m) => m.realtimeInput?.audio).length;
-audioBefore === 0 ? ok('no microphone sent while not holding') : fail(`${audioBefore} audio chunks sent without holding`);
+const loud = (m) => m.realtimeInput?.audio && Buffer.from(m.realtimeInput.audio.data, 'base64').some((b) => b !== 0);
+(await page.isVisible('button.big.talk')) ? ok('Talk button shown in hold mode') : fail('no Talk button');
+await page.waitForTimeout(600);
+const quiet = hs.sent.filter((m) => m.realtimeInput?.audio);
+quiet.length > 0 && !quiet.some(loud) ? ok('only silence sent while not holding') : fail(`mic leaked: ${quiet.filter(loud).length}/${quiet.length}`);
 const tb = await page.locator('button.big.talk').boundingBox();
+const n1 = hs.sent.length;
 await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
 await page.mouse.down();
 await page.waitForTimeout(600);
 await page.mouse.up();
-await page.waitForTimeout(200);
-const iStart = hs.sent.findIndex((m) => m.realtimeInput?.activityStart);
-const iEnd = hs.sent.findIndex((m) => m.realtimeInput?.activityEnd);
-const between = hs.sent.slice(iStart, iEnd).filter((m) => m.realtimeInput?.audio).length;
-iStart >= 0 && iEnd > iStart && between > 0 ? ok(`holding sends start, ${between} audio chunks, end`) : fail(`hold flow ${iStart} ${iEnd} ${between}`);
+const held = hs.sent.slice(n1).filter(loud).length;
+held > 0 ? ok(`holding sends the microphone (${held} chunks)`) : fail('no mic while holding');
+await page.waitForTimeout(400);
+const n2 = hs.sent.length;
+await page.waitForTimeout(400);
+!hs.sent.slice(n2).some(loud) ? ok('letting go sends silence again') : fail('mic still sent after release');
 await page.screenshot({ path: 'e2e/07-hold.png' });
+// switch back mid-lesson, no restart
+await page.click('.talkmode button[data-mode="handsfree"]');
+const n3 = hs.sent.length;
+await page.waitForTimeout(500);
+hs.sent.slice(n3).some(loud) && !(await page.isVisible('button.big.talk')) && sockets.at(-1) === hs ? ok('switch to hands-free mid-lesson without reconnecting') : fail('mid-lesson switch failed');
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 

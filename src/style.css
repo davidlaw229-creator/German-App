@@ -66,3 +66,6 @@ details summary { cursor: pointer; padding: 6px 0; }
 .version { text-align: center; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .big.talk { margin-bottom: 20px; background: #3b5bdb; color: #fff; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .big.talk.on { background: #e8590c; }
+.talkmode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--panel); border-radius: 14px; padding: 4px; }
+.talkmode button { min-height: 48px; font-size: 16px; border-radius: 10px; background: transparent; color: var(--muted); border: 0; }
+.talkmode button.on { background: #34466b; color: #fff; font-weight: 600; box-shadow: inset 0 0 0 2px #8da2ff; }

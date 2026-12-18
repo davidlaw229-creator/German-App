@@ -4,7 +4,7 @@
  */
 import { AudioEngine } from '../audio/engine';
 import { db, type LessonRecord, type ResumeState, type TranscriptLine } from '../data/db';
-import { getApiKey, getSettings } from '../data/settings';
+import { getApiKey, getSettings, saveSettings } from '../data/settings';
 import { LiveError, LiveSession, type FunctionCall } from '../live/client';
 import { LessonClock, type ClockEvent } from './clock';
 import { isConfused, isRepeatRequest, pickGermanPhrase } from './german';
@@ -59,16 +59,16 @@ export class LessonController {
   private lastSave = 0;
   private slower = false;
   private restarting = false;
-  private holdMode = false;
+  private holdMode = getSettings().talkMode === 'hold';
   private holding = false;
 
   constructor(private ui: LessonUI) {
     document.addEventListener('visibilitychange', () => this.onVisibility());
     window.addEventListener('pagehide', () => void this.saveResume());
     this.audio.onChunk = (b64) => {
-      // Hold-to-talk: send the microphone only while the Talk button is held.
-      if (this.holdMode && !this.holding) return;
-      this.live?.sendAudio(b64);
+      // Hold-to-talk: while the Talk button is not held, Google gets silence instead of the
+      // microphone, so noises never reach the tutor and letting go ends the turn naturally.
+      this.live?.sendAudio(this.holdMode && !this.holding ? silenceLike(b64) : b64);
     };
     this.audio.onLevel = (l) => this.ui.micLevel(l);
     this.audio.onMicLost = () => {
@@ -80,21 +80,21 @@ export class LessonController {
     };
   }
 
+  /** Switch between hands-free and hold-to-talk; works any time, also mid-lesson. */
+  setTalkMode(mode: 'handsfree' | 'hold'): void {
+    this.holdMode = mode === 'hold';
+    this.holding = false;
+    saveSettings({ ...getSettings(), talkMode: mode });
+  }
   /** Talk button pressed (hold mode): stop the tutor and listen. */
   talkStart(): void {
-    if (!this.holdMode || this.holding || !this.isActive()) return;
+    if (!this.holdMode) return;
     this.holding = true;
     this.audio.stopPlayback();
-    this.live?.activityStart();
   }
-  /** Talk button released: David's turn is over. */
+  /** Talk button released: silence follows, so Google ends David's turn. */
   talkEnd(): void {
-    if (!this.holding) return;
     this.holding = false;
-    this.live?.activityEnd();
-  }
-  get usesHold(): boolean {
-    return this.holdMode;
   }
 
   get currentState(): LessonState {
@@ -235,12 +235,10 @@ export class LessonController {
         : undefined,
     });
     const s = getSettings();
-    this.holdMode = s.talkMode === 'hold';
-    this.holding = false;
     this.live?.close();
     this.live = new LiveSession(
       getApiKey,
-      { systemPrompt, tools: TOOL_DECLARATIONS, silenceMs: s.silenceMs, talkMode: s.talkMode, ignoreNoise: s.ignoreNoise, voiceName: s.voiceName || undefined, resumeHandle: handle },
+      { systemPrompt, tools: TOOL_DECLARATIONS, silenceMs: s.silenceMs, ignoreNoise: s.ignoreNoise, voiceName: s.voiceName || undefined, resumeHandle: handle },
       {
         onAudio: (b) => this.audio.play(b),
         onInterrupted: () => {
@@ -655,4 +653,16 @@ function micError(e: unknown): string {
   if (n === 'NotAllowedError') return 'Microphone permission was refused. Allow the microphone for this site in your browser settings, then try again.';
   if (n === 'NotFoundError') return 'No microphone found.';
   return `Microphone problem: ${(e as Error)?.message ?? e}`;
+}
+
+const silenceCache = new Map<number, string>();
+/** Base64 PCM of the same length as the given chunk, all zeros (silence). */
+function silenceLike(b64: string): string {
+  let z = silenceCache.get(b64.length);
+  if (!z) {
+    const bytes = Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
+    z = btoa('\0'.repeat(bytes));
+    silenceCache.set(b64.length, z);
+  }
+  return z;
 }

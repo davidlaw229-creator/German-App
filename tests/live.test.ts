@@ -68,11 +68,10 @@ describe('Live API setup', () => {
     expect(buildSetup({ ...opts, resumeHandle: 'h1' }).setup).toMatchObject({ sessionResumption: { handle: 'h1' } });
   });
 
-  it('ignores background noise by default, and hold-to-talk turns automatic detection off', () => {
+  it('ignores background noise by default', () => {
     const vad = (o: object) => (buildSetup({ ...opts, ...o }).setup as any).realtimeInputConfig.automaticActivityDetection;
     expect(vad({}).startOfSpeechSensitivity).toBe('START_SENSITIVITY_LOW');
     expect(vad({ ignoreNoise: false }).startOfSpeechSensitivity).toBe('START_SENSITIVITY_HIGH');
-    expect(vad({ talkMode: 'hold' })).toEqual({ disabled: true });
   });
 
   it('the key goes only in a header to Google; the WebSocket URL carries a short-lived token', async () => {

@@ -1,7 +1,7 @@
 import { BACKUP_REMINDER_DAYS } from '../config';
 import { backupReminderDue } from '../data/backup';
 import { db, type TranscriptLine } from '../data/db';
-import { getApiKey } from '../data/settings';
+import { getApiKey, getSettings, saveSettings } from '../data/settings';
 import { LessonController, type Snapshot } from '../lesson/controller';
 import { formatClock } from '../lesson/plan';
 import { TOPICS } from '../lesson/topics';
@@ -72,10 +72,14 @@ function buildUI() {
   talkBtn.addEventListener('pointerdown', press);
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) talkBtn.addEventListener(ev, release);
   talkBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Choose how to talk right here on the main screen, before or during a lesson.
+  const modeBtn = (mode: 'handsfree' | 'hold', label: string) =>
+    h('button', { 'data-mode': mode, onclick: () => setTalkMode(mode) }, label);
+  const talkMode = h('div', { class: 'talkmode', role: 'group', 'aria-label': 'How I talk' }, modeBtn('handsfree', '🎙 Hands-free'), modeBtn('hold', '✋ Hold to talk'));
   const resumeBtn = h('button', { class: 'big go', style: 'display:none' }, 'Resume');
   const banners = h('div', { class: 'stack' });
-  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, h('div', { class: 'row' }, shortChip), resumeBtn, talkBtn, big, h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
-  return { root, part, partText, partSelect, topicSelect, topicRow, topicText, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners, talkBtn };
+  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, talkMode, h('div', { class: 'row' }, shortChip), resumeBtn, talkBtn, big, h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
+  return { root, part, partText, partSelect, topicSelect, topicRow, topicText, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners, talkBtn, talkMode };
 }
 
 export async function lessonView(): Promise<HTMLElement> {
@@ -149,6 +153,7 @@ async function refreshIdleExtras(): Promise<void> {
   u.partText.dataset.next = `Lesson ${nextNo}`;
   u.topicRow.style.display = '';
   u.controls.style.display = 'none'; // lesson buttons appear once a lesson starts
+  syncTalkMode(false);
   const keepLesson = pendingRedo ? `r:${pendingRedo.id}` : u.partSelect.value.startsWith('r:') ? u.partSelect.value : '';
   const keepTopic = u.topicSelect.value;
   const past = (await db.allLessons()).filter((l) => !l.redoOf && lessonItemIds(l).size > 0).reverse();
@@ -194,7 +199,7 @@ function render(s: Snapshot): void {
     u.controls.style.display = '';
     u.banners.replaceChildren();
   }
-  u.talkBtn.style.display = running && controller?.usesHold ? '' : 'none';
+  syncTalkMode(running);
   // Part picker: tap the part name to jump to any part.
   const parts = controller?.parts ?? [];
   u.partSelect.style.display = s.state === 'live' && parts.length ? '' : 'none';
@@ -256,4 +261,17 @@ function syncTitle(): void {
   u.topicText.textContent = `Topic ${topicId}: ${short(TOPICS[topicId - 1].title)}${repeat ? '' : ' ▾'}`;
   u.topicSelect.disabled = repeat; // a repeat keeps that lesson's topic
   u.topicRow.classList.toggle('locked', repeat);
+}
+
+function setTalkMode(mode: 'handsfree' | 'hold'): void {
+  if (controller) controller.setTalkMode(mode);
+  else saveSettings({ ...getSettings(), talkMode: mode });
+  syncTalkMode(lessonRunning());
+}
+
+function syncTalkMode(running: boolean): void {
+  const u = ui!;
+  const mode = getSettings().talkMode;
+  for (const b of u.talkMode.querySelectorAll('button')) b.classList.toggle('on', b.dataset.mode === mode);
+  u.talkBtn.style.display = running && mode === 'hold' ? '' : 'none';
 }
