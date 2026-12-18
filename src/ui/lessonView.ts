@@ -25,17 +25,17 @@ function buildUI() {
   partSelect.addEventListener('change', () => {
     if (!lessonRunning()) {
       // Front page: the title picks the lesson.
-      topicSelect.value = partSelect.value;
       syncTitle();
       return;
     }
     const i = Number(partSelect.value);
     if (!Number.isNaN(i)) controller?.goToPart(i);
   });
-  // Front page: one clear list to choose the lesson — next one, any topic, or repeat a past lesson.
-  const topicSelect = h('select', { 'aria-label': 'Choose lesson', class: 'lesson-pick' }) as HTMLSelectElement;
+  // Front page, top left: the title picks the lesson (next or a past one); the line below picks the topic.
+  const topicText = h('span', {}, '');
+  const topicSelect = h('select', { 'aria-label': 'Choose topic', class: 'part-select topic-select' }) as HTMLSelectElement;
   topicSelect.addEventListener('change', () => syncTitle());
-  const topicRow = h('section', { class: 'pick' }, h('div', { class: 'pick-title' }, 'Choose your lesson'), topicSelect);
+  const topicRow = h('div', { class: 'topic-line' }, topicText, topicSelect);
   const clock = h('div', { class: 'clock' }, '30:00');
   const sub = h('div', { class: 'sub' }, h('span', {}, ''), h('span', {}, ''));
   const level = h('div', { class: 'level' }, h('div'));
@@ -57,8 +57,8 @@ function buildUI() {
   const big = h('button', { class: 'big go' }, 'Start');
   const resumeBtn = h('button', { class: 'big go', style: 'display:none' }, 'Resume');
   const banners = h('div', { class: 'stack' });
-  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), sub, level, phrase, transcript, msg, controls, topicRow, h('div', { class: 'row' }, shortChip), resumeBtn, big);
-  return { root, part, partText, partSelect, topicSelect, topicRow, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners };
+  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, h('div', { class: 'row' }, shortChip), resumeBtn, big);
+  return { root, part, partText, partSelect, topicSelect, topicRow, topicText, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners };
 }
 
 export async function lessonView(): Promise<HTMLElement> {
@@ -81,9 +81,10 @@ export async function lessonView(): Promise<HTMLElement> {
       const st = controller!.currentState;
       if (st === 'live' || st === 'reconnecting' || st === 'connecting' || st === 'ending' || st === 'paused') void controller!.end();
       else {
-        const v = u.topicSelect.value;
-        const topic = v.startsWith('t:') ? Number(v.slice(2)) : undefined;
-        const redoOf = v.startsWith('r:') ? v.slice(2) : undefined;
+        const lv = u.partSelect.value;
+        const tv = u.topicSelect.value;
+        const redoOf = lv.startsWith('r:') ? lv.slice(2) : undefined;
+        const topic = !redoOf && tv.startsWith('t:') ? Number(tv.slice(2)) : undefined;
         pendingRedo = null;
         void controller!.start(u.shortBox.checked, { topic, redoOf });
       }
@@ -131,31 +132,33 @@ async function refreshIdleExtras(): Promise<void> {
   u.partText.dataset.next = `Lesson ${nextNo}`;
   u.topicRow.style.display = '';
   u.controls.style.display = 'none'; // lesson buttons appear once a lesson starts
-  const keep = pendingRedo ? `r:${pendingRedo.id}` : u.topicSelect.value;
+  const keepLesson = pendingRedo ? `r:${pendingRedo.id}` : u.partSelect.value.startsWith('r:') ? u.partSelect.value : '';
+  const keepTopic = u.topicSelect.value;
   const past = (await db.allLessons()).filter((l) => !l.redoOf && lessonItemIds(l).size > 0).reverse();
   const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  const optionNodes: Node[] = ([
-    h('option', { value: '' }, `▶ Next: lesson ${nextNo} — ${short(TOPICS[meta.currentTopic - 1].title)}`),
-    h(
-      'optgroup',
-      { label: 'New lesson on a topic' },
-      ...TOPICS.map((t) => h('option', { value: `t:${t.id}` }, `${t.id}. ${short(t.title)}${meta.topicsMastered.includes(t.id) ? ' ✓' : ''}`)),
-    ),
-    past.length
-      ? h(
-          'optgroup',
-          { label: 'Repeat a past lesson (same words)' },
-          ...past.map((l) => h('option', { value: `r:${l.id}` }, `Lesson ${l.number} · ${date(l.startedAt)} · ${short(TOPICS[l.topic - 1].title)}`)),
-        )
-      : null,
-  ] as (Node | null)[]).filter((x): x is Node => !!x);
-  u.topicSelect.replaceChildren(...optionNodes);
-  // The "Lesson N ▾" title is the same list: tap it to change the lesson.
-  u.partSelect.replaceChildren(...optionNodes.map((n) => n.cloneNode(true)));
+  u.partText.dataset.currentTopic = String(meta.currentTopic);
+  u.partSelect.replaceChildren(
+    ...([
+      h('option', { value: '' }, `▶ Next: lesson ${nextNo}`),
+      past.length
+        ? h(
+            'optgroup',
+            { label: 'Repeat a past lesson (same words)' },
+            ...past.map((l) => h('option', { value: `r:${l.id}`, 'data-topic': String(l.topic) }, `Lesson ${l.number} · ${date(l.startedAt)} · ${short(TOPICS[l.topic - 1].title)}`)),
+          )
+        : null,
+    ] as (Node | null)[]).filter((x): x is Node => !!x),
+  );
+  u.topicSelect.replaceChildren(
+    h('option', { value: '' }, `Next topic: ${meta.currentTopic}. ${short(TOPICS[meta.currentTopic - 1].title)}`),
+    ...TOPICS.map((t) => h('option', { value: `t:${t.id}` }, `${t.id}. ${short(t.title)}${meta.topicsMastered.includes(t.id) ? ' ✓' : ''}`)),
+  );
   u.partSelect.dataset.sig = '';
   u.partSelect.style.display = '';
-  u.topicSelect.value = keep;
-  if (u.topicSelect.value !== keep) u.topicSelect.value = '';
+  u.partSelect.value = keepLesson;
+  if (u.partSelect.value !== keepLesson) u.partSelect.value = '';
+  u.topicSelect.value = keepTopic;
+  if (u.topicSelect.value !== keepTopic) u.topicSelect.value = '';
   syncTitle();
   pendingRedo = null;
 }
@@ -222,14 +225,17 @@ function short(t: string): string {
   return t.length > 34 ? `${t.slice(0, 32)}…` : t;
 }
 
-/** Title on the front page shows the chosen lesson, with ▾ to say it can be tapped. */
+/** Top left on the front page: the chosen lesson (title) and topic (line below), each with ▾. */
 function syncTitle(): void {
   const u = ui!;
   if (lessonRunning()) return;
-  u.partSelect.value = u.topicSelect.value;
-  const opt = u.topicSelect.selectedOptions[0];
-  const v = u.topicSelect.value;
-  const next = u.partText.dataset.next ?? 'Lesson';
-  const label = v === '' ? next : v.startsWith('t:') ? `${next} · Topic ${v.slice(2)}` : `Repeat ${opt?.textContent?.split(' · ')[0] ?? 'lesson'}`;
-  u.partText.textContent = `${label} ▾`;
+  const lv = u.partSelect.value;
+  const repeat = lv.startsWith('r:');
+  const opt = u.partSelect.selectedOptions[0];
+  u.partText.textContent = `${repeat ? `Repeat ${opt?.textContent?.split(' · ')[0] ?? 'lesson'}` : (u.partText.dataset.next ?? 'Lesson')} ▾`;
+  const tv = u.topicSelect.value;
+  const topicId = repeat ? Number(opt?.dataset.topic ?? 1) : tv.startsWith('t:') ? Number(tv.slice(2)) : Number(u.partText.dataset.currentTopic ?? 1);
+  u.topicText.textContent = `Topic ${topicId}: ${short(TOPICS[topicId - 1].title)}${repeat ? '' : ' ▾'}`;
+  u.topicSelect.disabled = repeat; // a repeat keeps that lesson's topic
+  u.topicRow.classList.toggle('locked', repeat);
 }

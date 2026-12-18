@@ -61,6 +61,5 @@ section.card p, section.card li { color: #d6e0ee; font-size: 15px; line-height: 
 details summary { cursor: pointer; padding: 6px 0; }
 .small { font-size: 13px; color: var(--muted); }
 .banner.back { margin: 4px 10px 0; text-decoration: none; color: var(--text); background: #1d4d3a; border-color: #2fa36b; }
-.pick { background: var(--panel); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.pick-title { font-size: 17px; font-weight: 600; }
-.lesson-pick { font-size: 17px; padding: 14px; }
+.topic-line { position: relative; color: var(--accent); font-size: 16px; margin-top: -4px; }
+.topic-line.locked { color: var(--muted); }

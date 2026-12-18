@@ -160,7 +160,7 @@ await page.waitForTimeout(300);
 (await page.textContent('button.big.stop')) === 'End' ? ok('back on the lesson, still running') : fail('lesson lost after switching screens');
 
 // Part picker: jump straight to Wrap-up
-await page.selectOption('.part-select', { label: 'Wrap-up' });
+await page.selectOption('.part > select', { label: 'Wrap-up' });
 await page.waitForTimeout(300);
 (await page.textContent('.part > span')).startsWith('Wrap-up') ? ok('part picker jumps to Wrap-up') : fail(`part ${await page.textContent('.part > span')}`);
 s4.sent.some((m) => m.realtimeInput?.text?.includes('Switch now to: Wrap-up')) ? ok('model told about the part change') : fail('no part-change message');
@@ -188,11 +188,10 @@ await page.click('button.big.stop');
 await page.waitForTimeout(300);
 
 // Tap the "Lesson N" title to change the lesson
-await page.selectOption('.part-select', 't:3');
-(await page.textContent('.part > span')).includes('Topic 3') ? ok('tapping the Lesson title changes the lesson') : fail(`title ${await page.textContent('.part > span')}`);
-(await page.inputValue('.lesson-pick')) === 't:3' ? ok('title and list stay in step') : fail('not synced');
+await page.selectOption('.topic-select', 't:3');
+(await page.textContent('.topic-line > span')).startsWith('Topic 3') ? ok('topic line under the title changes the topic') : fail(`topic ${await page.textContent('.topic-line > span')}`);
 // Topic picker
-await page.selectOption('.lesson-pick', 't:4');
+await page.selectOption('.topic-select', 't:4');
 let n0 = sockets.length;
 await page.waitForTimeout(1100);
 await page.click('button.big:has-text("Start")');
@@ -209,7 +208,8 @@ const d1 = page.locator('details', { has: page.locator('summary', { hasText: '#1
 await d1.locator('summary').click();
 await d1.locator('button:has-text("words again")').click();
 await page.waitForTimeout(300);
-(await page.inputValue('.lesson-pick')).startsWith('r:') ? ok('Progress → repeat preselects that lesson on the front page') : fail('repeat not preselected');
+(await page.textContent('.part > span')).startsWith('Repeat Lesson 1') ? ok('Progress → repeat shows in the top-left title') : fail(`title ${await page.textContent('.part > span')}`);
+
 n0 = sockets.length;
 await page.waitForTimeout(1100);
 await page.click('button.big:has-text("Start")');
@@ -217,15 +217,16 @@ for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) 
 const rp = sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text;
 rp.includes('redo lesson 1') && rp.includes('- Guten Tag = Good day') && !rp.includes('- Danke =') ? ok('redo reviews lesson 1 words only') : fail('redo prompt wrong');
 await page.screenshot({ path: 'e2e/06-redo.png' });
-(await page.isVisible('.lesson-pick')) ? fail('picker still shown during lesson') : ok('picker hidden once started');
+(await page.textContent('.part > span')).startsWith('Review') ? ok('title shows the lesson part once started') : fail('title not switched to part');
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(1200);
 // Repeat chosen straight from the front page
-const opts = await page.locator('.lesson-pick option').allTextContents();
+const opts = await page.locator('.part > select option').allTextContents();
 opts.some((o) => o.startsWith('Lesson 1 ·')) ? ok('front page lists past lessons to repeat') : fail(`options ${opts}`);
-const v1 = await page.locator('.lesson-pick option', { hasText: 'Lesson 1 ·' }).getAttribute('value');
-await page.selectOption('.lesson-pick', v1);
+const v1 = await page.locator('.part > select option', { hasText: 'Lesson 1 ·' }).getAttribute('value');
+await page.selectOption('.part > select', v1);
+(await page.isDisabled('.topic-select')) ? ok('repeat keeps that lesson\'s topic') : fail('topic not locked on repeat');
 n0 = sockets.length;
 await page.click('button.big:has-text("Start")');
 for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
