@@ -1,0 +1,135 @@
+import { BACKUP_REMINDER_DAYS } from '../config';
+import { backupReminderDue } from '../data/backup';
+import { db, type TranscriptLine } from '../data/db';
+import { getApiKey } from '../data/settings';
+import { LessonController, type Snapshot } from '../lesson/controller';
+import { formatClock } from '../lesson/plan';
+import { h } from './dom';
+import { backupNow } from './settingsView';
+
+let controller: LessonController | null = null;
+let ui: ReturnType<typeof buildUI> | null = null;
+
+function buildUI() {
+  const part = h('div', { class: 'part' }, 'Ready');
+  const clock = h('div', { class: 'clock' }, '30:00');
+  const sub = h('div', { class: 'sub' }, h('span', {}, ''), h('span', {}, ''));
+  const level = h('div', { class: 'level' }, h('div'));
+  const de = h('div', { class: 'de' }, 'Guten Tag!');
+  const en = h('div', { class: 'en' }, 'Tap Start and speak — English, German or both.');
+  const phrase = h('div', { class: 'phrase' }, de, en);
+  const transcript = h('div', { class: 'transcript', 'aria-live': 'polite' });
+  const btn = (label: string, action: Parameters<LessonController['button']>[0]) =>
+    h('button', { 'data-action': action, onclick: () => controller?.button(action) }, label);
+  const controls = h('div', { class: 'controls' }, btn('Slower', 'slower'), btn('Again', 'again'), btn('In English', 'english'), btn('Next', 'next'), btn('Wrap up', 'wrap_up'), h('span'));
+  const shortBox = h('input', { type: 'checkbox', id: 'short' }) as HTMLInputElement;
+  const shortChip = h('label', { class: 'chip', for: 'short' }, shortBox, 'Short lesson (10 min)');
+  const msg = h('div', { class: 'msg' });
+  const big = h('button', { class: 'big go' }, 'Start');
+  const resumeBtn = h('button', { class: 'big go', style: 'display:none' }, 'Resume');
+  const banners = h('div', { class: 'stack' });
+  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), sub, level, phrase, transcript, msg, controls, h('div', { class: 'row' }, shortChip), resumeBtn, big);
+  return { root, part, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners };
+}
+
+export async function lessonView(): Promise<HTMLElement> {
+  if (!ui) {
+    ui = buildUI();
+    const u = ui;
+    controller = new LessonController({
+      update: (s) => render(s),
+      transcript: (lines) => renderTranscript(lines),
+      phrase: (g, e) => {
+        u.de.textContent = g;
+        u.en.textContent = e ?? '';
+      },
+      micLevel: (l) => ((u.level.firstChild as HTMLElement).style.width = `${Math.min(100, l * 220)}%`),
+    });
+    u.big.addEventListener('click', () => {
+      const st = controller!.currentState;
+      if (st === 'live' || st === 'reconnecting' || st === 'connecting' || st === 'ending' || st === 'paused') void controller!.end();
+      else void controller!.start(u.shortBox.checked);
+    });
+    u.resumeBtn.addEventListener('click', () => void controller!.resume());
+  }
+  await refreshIdleExtras();
+  return ui.root;
+}
+
+export function lessonRunning(): boolean {
+  const s = controller?.currentState;
+  return s === 'live' || s === 'reconnecting' || s === 'connecting' || s === 'ending' || s === 'paused';
+}
+
+async function refreshIdleExtras(): Promise<void> {
+  const u = ui!;
+  if (lessonRunning()) return;
+  u.banners.replaceChildren();
+  if (!getApiKey()) {
+    u.banners.append(h('div', { class: 'banner' }, 'No API key yet. ', h('a', { href: '#/settings' }, 'Open Settings to add it.')));
+  }
+  const resume = await db.getResume();
+  u.resumeBtn.style.display = resume ? '' : 'none';
+  if (resume) u.msg.textContent = 'A lesson was interrupted. Tap Resume to continue it, or Start for a new one.';
+  const meta = await db.getMeta();
+  const items = await db.allItems();
+  const now = new Date();
+  if (backupReminderDue(meta, items.length > 0, now, BACKUP_REMINDER_DAYS)) {
+    const b = h(
+      'div',
+      { class: 'banner' },
+      'Weekly reminder: back up your lessons. Phone browsers can delete saved data.',
+      h(
+        'div',
+        { class: 'row' },
+        h('button', { onclick: async () => { await backupNow(); b.remove(); } }, 'Back up now'),
+        h('button', { onclick: async () => { await db.putMeta({ ...(await db.getMeta()), lastBackupReminderAt: new Date().toISOString() }); b.remove(); } }, 'Later'),
+      ),
+    );
+    u.banners.append(b);
+  }
+  const nextNo = meta.lessonCount + 1;
+  u.part.textContent = `Lesson ${nextNo}`;
+}
+
+function render(s: Snapshot): void {
+  const u = ui!;
+  const running = s.state === 'live' || s.state === 'reconnecting' || s.state === 'ending';
+  const busy = running || s.state === 'connecting';
+  u.big.textContent = busy ? 'End' : s.state === 'paused' ? 'End lesson' : 'Start';
+  u.big.className = `big ${busy || s.state === 'paused' ? 'stop' : 'go'}`;
+  u.resumeBtn.style.display = s.state === 'paused' ? '' : u.resumeBtn.style.display;
+  if (busy) u.resumeBtn.style.display = 'none';
+  u.shortChip.style.display = busy || s.state === 'paused' ? 'none' : '';
+  u.controls.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = s.state !== 'live'));
+  u.controls.querySelector('[data-action="slower"]')?.classList.toggle('on', s.slower);
+  if (s.partLabel) u.part.textContent = s.partLabel;
+  if (busy || s.state === 'paused') {
+    u.clock.textContent = formatClock(s.partRemainingMs);
+    const dot = h('span', { class: `dot ${s.state === 'live' ? '' : 'wait'}` });
+    u.sub.replaceChildren(h('span', {}, dot, s.state === 'live' ? 'Listening' : s.state === 'paused' ? 'Paused' : 'Connecting'), h('span', {}, `Lesson ${formatClock(s.lessonRemainingMs)} left`));
+  }
+  u.msg.textContent = s.message;
+  u.msg.className = `msg ${s.state === 'error' ? 'err' : ''}`;
+  if (s.state === 'ended' || s.state === 'error') {
+    u.sub.replaceChildren();
+    void refreshIdleExtras();
+  }
+}
+
+/** Incremental render: only the last line changes while text streams in. */
+function renderTranscript(lines: TranscriptLine[]): void {
+  const box = ui!.transcript;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  while (box.children.length > lines.length) box.lastChild!.remove();
+  for (let i = Math.max(0, box.children.length - 1); i < lines.length; i++) {
+    let el = box.children[i] as HTMLElement | undefined;
+    if (!el) {
+      el = h('div');
+      box.append(el);
+    }
+    el.className = `line ${lines[i].who}`;
+    if (el.textContent !== lines[i].text) el.textContent = lines[i].text;
+  }
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}

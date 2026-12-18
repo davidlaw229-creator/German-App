@@ -1,0 +1,548 @@
+/**
+ * Runs one lesson: app-owned clock, Gemini Live session, audio, memory, transcript, wake lock,
+ * pause/resume and reconnection.
+ */
+import { AudioEngine } from '../audio/engine';
+import { db, type LessonRecord, type ResumeState, type TranscriptLine } from '../data/db';
+import { getApiKey, getSettings } from '../data/settings';
+import { LiveError, LiveSession, type FunctionCall } from '../live/client';
+import { LessonClock, type ClockEvent } from './clock';
+import { pickGermanPhrase } from './german';
+import { buildContext, factualSummary, LessonMemory } from './memory';
+import { buildPlan, type LessonPlan } from './plan';
+import { appMsg, buildSystemPrompt, partDescription } from './prompt';
+import { TOOL_DECLARATIONS } from './tools';
+
+export type LessonState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'paused' | 'ending' | 'ended' | 'error';
+
+export interface Snapshot {
+  state: LessonState;
+  partLabel: string;
+  partRemainingMs: number;
+  lessonRemainingMs: number;
+  message: string;
+  short: boolean;
+  slower: boolean;
+}
+
+export interface LessonUI {
+  update(s: Snapshot): void;
+  transcript(lines: TranscriptLine[]): void;
+  phrase(german: string, english?: string): void;
+  micLevel(level: number): void;
+}
+
+export class LessonController {
+  private audio = new AudioEngine();
+  private live: LiveSession | null = null;
+  private clock: LessonClock | null = null;
+  private plan: LessonPlan | null = null;
+  private memory: LessonMemory | null = null;
+  private lesson: LessonRecord | null = null;
+  private state: LessonState = 'idle';
+  private message = '';
+  private timer: number | undefined;
+  private wakeLock: WakeLockSentinel | null = null;
+  private lines: TranscriptLine[] = [];
+  private curYou: TranscriptLine | null = null;
+  private curTutor: TranscriptLine | null = null;
+  private phraseShownThisTurn = false;
+  private endingTimer: number | undefined;
+  private lastSave = 0;
+  private slower = false;
+  private restarting = false;
+
+  constructor(private ui: LessonUI) {
+    document.addEventListener('visibilitychange', () => this.onVisibility());
+    window.addEventListener('pagehide', () => void this.saveResume());
+    this.audio.onChunk = (b64) => this.live?.sendAudio(b64);
+    this.audio.onLevel = (l) => this.ui.micLevel(l);
+    this.audio.onStateChange = (s) => {
+      // iOS reports 'interrupted' during a phone call.
+      if ((s === 'interrupted' || s === 'suspended') && this.isActive()) void this.pause('Interrupted. Tap Resume to continue.');
+    };
+  }
+
+  get currentState(): LessonState {
+    return this.state;
+  }
+
+  private isActive(): boolean {
+    return this.state === 'live' || this.state === 'reconnecting' || this.state === 'connecting';
+  }
+
+  // ---------- starting ----------
+
+  async start(short: boolean): Promise<void> {
+    if (!getApiKey()) {
+      this.fail('Add your Gemini API key in Settings first.');
+      return;
+    }
+    this.setState('connecting', 'Connecting…');
+    try {
+      await this.audio.start(getSettings().micDeviceId); // inside the tap gesture
+    } catch (e) {
+      this.fail(micError(e));
+      return;
+    }
+    const meta = await db.getMeta();
+    const number = meta.lessonCount + 1;
+    const fullNumber = short ? null : meta.fullLessonCount + 1;
+    this.plan = buildPlan(number, fullNumber ?? 0, short);
+    await db.putMeta({ ...meta, lessonCount: number, fullLessonCount: fullNumber ?? meta.fullLessonCount });
+    this.lesson = {
+      id: crypto.randomUUID(),
+      number,
+      fullNumber,
+      short,
+      kind: this.plan.kind,
+      topic: meta.currentTopic,
+      startedAt: new Date().toISOString(),
+      completed: false,
+      partsReached: [this.plan.parts[0].id],
+      results: [],
+      itemsAdded: [],
+      transcript: [],
+    };
+    await db.putLesson(this.lesson);
+    this.memory = new LessonMemory(this.lesson);
+    this.clock = new LessonClock(this.plan);
+    this.lines = [];
+    this.ui.transcript(this.lines);
+    const ctx = await buildContext();
+    const ok = await this.openSession(undefined, false);
+    if (!ok) return;
+    this.live!.sendText(appMsg.start(this.plan, ctx.hasHistory));
+    this.beginRunning();
+  }
+
+  /** Resume after an interruption or a reload. */
+  async resume(): Promise<void> {
+    const r = await db.getResume();
+    if (!this.lesson || !this.clock) {
+      if (!r) return;
+      const lesson = await db.getLesson(r.lessonId);
+      if (!lesson) {
+        await db.clearResume();
+        return;
+      }
+      this.lesson = lesson;
+      this.plan = buildPlan(lesson.number, lesson.fullNumber ?? 0, lesson.short);
+      this.clock = new LessonClock(this.plan, r);
+      this.memory = new LessonMemory(lesson);
+      this.lines = [...lesson.transcript];
+      this.ui.transcript(this.lines);
+    }
+    this.setState('connecting', 'Resuming…');
+    try {
+      await this.audio.start(getSettings().micDeviceId);
+    } catch (e) {
+      this.fail(micError(e));
+      return;
+    }
+    const handle = this.live?.resumptionHandle ?? r?.handle;
+    let ok = false;
+    if (handle) ok = await this.openSession(handle, false, true);
+    if (!ok) ok = await this.openSession(undefined, true);
+    if (!ok) return;
+    this.live!.sendText(appMsg.resumed());
+    this.beginRunning();
+  }
+
+  /**
+   * Opens a Live session. withResumePrompt: fresh connection that carries the saved lesson state.
+   * quiet: failures are not shown (we will fall back).
+   */
+  private async openSession(handle: string | undefined, withResumePrompt: boolean, quiet = false): Promise<boolean> {
+    const plan = this.plan!;
+    const ctx = await buildContext();
+    const clock = this.clock!;
+    const systemPrompt = buildSystemPrompt({
+      plan,
+      lessonNumber: this.lesson!.number,
+      topicId: this.lesson!.topic,
+      ctx,
+      resume: withResumePrompt
+        ? {
+            partIndex: Math.min(clock.partIndex, plan.parts.length - 1),
+            minutesLeftInPart: clock.remaining().part / 60_000,
+            recentTranscript: this.lines
+              .slice(-14)
+              .map((l) => `${l.who === 'you' ? 'David' : l.who === 'tutor' ? 'Tutor' : 'App'}: ${l.text}`)
+              .join('\n'),
+          }
+        : undefined,
+    });
+    const s = getSettings();
+    this.live?.close();
+    this.live = new LiveSession(
+      getApiKey,
+      { systemPrompt, tools: TOOL_DECLARATIONS, silenceMs: s.silenceMs, voiceName: s.voiceName || undefined, resumeHandle: handle },
+      {
+        onAudio: (b) => this.audio.play(b),
+        onInterrupted: () => {
+          this.audio.stopPlayback();
+          this.closeTutorLine();
+        },
+        onTurnComplete: () => this.onTurnComplete(),
+        onInputText: (t) => this.onInputText(t),
+        onOutputText: (t) => this.onOutputText(t),
+        onToolCall: (calls) => this.onToolCalls(calls),
+        onStatus: (st, detail) => {
+          if (st === 'reconnecting') this.setState('reconnecting', ''); // no visible break
+          else if (st === 'live' && this.state === 'reconnecting') this.setState('live', '');
+          else if (st === 'error') void this.pause(detail ?? 'Connection problem.');
+        },
+        onNeedFreshSession: () => void this.restartFresh(),
+        onHandle: () => void this.saveResume(),
+      },
+    );
+    try {
+      await this.live.connect();
+      return true;
+    } catch (e) {
+      this.live = null;
+      if (!quiet) {
+        this.audio.stopMic();
+        this.fail(e instanceof LiveError ? e.message : `Could not connect: ${(e as Error).message}`);
+      }
+      return false;
+    }
+  }
+
+  /** Resumption failed: start a new connection from the saved lesson state. */
+  private async restartFresh(): Promise<void> {
+    if (this.restarting || !this.isActive()) return;
+    this.restarting = true;
+    this.setState('reconnecting', '');
+    const ok = await this.openSession(undefined, true, true);
+    this.restarting = false;
+    if (ok) {
+      this.live!.sendText(appMsg.resumed());
+      this.setState('live', '');
+    } else {
+      await this.pause('Connection lost. Your place is saved — tap Resume.');
+    }
+  }
+
+  private beginRunning(): void {
+    this.clock!.start(performance.now());
+    this.setState('live', '');
+    void this.acquireWakeLock();
+    clearInterval(this.timer);
+    this.timer = window.setInterval(() => this.onTick(), 250);
+    this.onTick();
+  }
+
+  // ---------- clock ----------
+
+  private onTick(): void {
+    if (!this.clock) return;
+    const events = this.clock.tick(performance.now());
+    for (const e of events) this.onClockEvent(e);
+    this.emit();
+    if (performance.now() - this.lastSave > 5000) void this.saveResume();
+  }
+
+  private onClockEvent(e: ClockEvent): void {
+    const plan = this.plan!;
+    if (e.type === 'part') {
+      this.lesson!.partsReached.push(e.part.id);
+      const msg = e.reason === 'time' ? appMsg.movePart(e.part, plan) : appMsg.jumpPart(e.part, plan);
+      this.live?.sendText(msg);
+      this.appLine(`${e.part.label}`);
+      if (e.part.id === 'wrapup') void this.sendTodayItems();
+    } else if (e.type === 'oneMinute') {
+      this.live?.sendText(appMsg.oneMinuteLeft());
+    } else if (e.type === 'finished') {
+      this.lesson!.completed = true;
+      this.live?.sendText(appMsg.end());
+      this.setState('ending', 'Finishing…');
+      // End after the goodbye turn, or after 25 s at most.
+      this.endingTimer = window.setTimeout(() => void this.end(), 25_000);
+    }
+  }
+
+  // ---------- controls ----------
+
+  button(action: 'slower' | 'again' | 'english' | 'next' | 'wrap_up'): void {
+    if (!this.live || !this.clock) return;
+    if (action === 'next' || action === 'wrap_up') {
+      const ev = action === 'next' ? this.clock.next() : this.clock.wrapUp();
+      if (ev) this.onClockEvent(ev);
+      this.emit();
+      return;
+    }
+    if (action === 'slower') {
+      this.slower = true;
+      this.audio.setPlaybackRate(0.92);
+    }
+    this.audio.stopPlayback();
+    this.live.sendText(appMsg.button(action));
+    this.emit();
+  }
+
+  async end(): Promise<void> {
+    clearTimeout(this.endingTimer);
+    clearInterval(this.timer);
+    if (!this.lesson || !this.clock) return;
+    this.clock.pause(performance.now());
+    this.live?.close();
+    this.live = null;
+    await this.audio.close();
+    this.releaseWakeLock();
+    this.closeYouLine();
+    this.closeTutorLine();
+    const lesson = this.lesson;
+    lesson.endedAt = new Date().toISOString();
+    lesson.transcript = this.lines;
+    const items = await db.allItems();
+    if (!lesson.summary) lesson.summary = factualSummary(lesson, items);
+    const trivial = !lesson.results.length && !lesson.itemsAdded.length && this.clock.elapsedMs < 3 * 60_000;
+    if (trivial) {
+      // A false start: don't let it count as a lesson.
+      await db.deleteLesson(lesson.id);
+      const meta = await db.getMeta();
+      await db.putMeta({
+        ...meta,
+        lessonCount: Math.max(0, meta.lessonCount - 1),
+        fullLessonCount: lesson.fullNumber ? Math.max(0, meta.fullLessonCount - 1) : meta.fullLessonCount,
+      });
+    } else {
+      await db.putLesson(lesson);
+    }
+    await db.clearResume();
+    this.lesson = null;
+    this.clock = null;
+    this.slower = false;
+    this.audio.setPlaybackRate(1);
+    this.setState('ended', trivial ? 'Lesson cancelled (too short to count).' : 'Lesson saved.');
+  }
+
+  async pause(message: string): Promise<void> {
+    if (!this.clock || !this.lesson) return;
+    clearInterval(this.timer);
+    this.clock.pause(performance.now());
+    await this.saveResume();
+    this.live?.close();
+    this.audio.stopPlayback();
+    this.audio.stopMic();
+    this.releaseWakeLock();
+    this.setState('paused', message);
+  }
+
+  private onVisibility(): void {
+    if (document.visibilityState === 'hidden') {
+      if (this.isActive() || this.state === 'ending') void this.pause('Paused. Tap Resume to continue.');
+    } else if (this.state === 'live') {
+      void this.acquireWakeLock();
+    }
+  }
+
+  // ---------- model events ----------
+
+  private async onToolCalls(calls: FunctionCall[]) {
+    const out: { id: string; name: string; response: Record<string, unknown> }[] = [];
+    for (const c of calls) {
+      let response: Record<string, unknown> = { result: 'ok' };
+      try {
+        response = await this.runTool(c);
+      } catch (e) {
+        response = { error: (e as Error).message };
+      }
+      out.push({ id: c.id, name: c.name, response });
+    }
+    return out;
+  }
+
+  private async runTool(c: FunctionCall): Promise<Record<string, unknown>> {
+    const a = c.args as Record<string, any>;
+    const m = this.memory!;
+    switch (c.name) {
+      case 'record_result': {
+        const r = await m.recordResult({ item: String(a.item ?? ''), correct: !!a.correct, said: a.said, english: a.english });
+        this.showPhrase(r.item.article ? `${r.item.article} ${r.item.german}` : r.item.german, r.item.english);
+        return { result: 'saved', created_new_item: r.created };
+      }
+      case 'add_item': {
+        const r = await m.addItem({ german: String(a.german ?? ''), english: String(a.english ?? ''), article: a.article, plural: a.plural, topic: a.topic });
+        this.showPhrase(r.item.article ? `${r.item.article} ${r.item.german}` : r.item.german, r.item.english);
+        return { result: r.existed ? 'already known; not added again' : 'saved' };
+      }
+      case 'show_phrase':
+        this.showPhrase(String(a.german ?? ''), a.english);
+        return { result: 'shown' };
+      case 'lesson_control': {
+        const action = String(a.action);
+        if (action === 'next' || action === 'wrap_up') {
+          const ev = action === 'next' ? this.clock!.next() : this.clock!.wrapUp();
+          if (!ev || ev.type !== 'part') return { result: 'Already in the last part; continue.' };
+          this.lesson!.partsReached.push(ev.part.id);
+          this.appLine(ev.part.label);
+          this.emit();
+          if (ev.part.id === 'wrapup') void this.sendTodayItems();
+          return { result: `Moved to ${ev.part.label}. ${partDescription(ev.part, this.plan!)}` };
+        }
+        if (action === 'slower') {
+          this.slower = true;
+          this.audio.setPlaybackRate(0.92);
+          this.emit();
+        }
+        return { result: 'ok' };
+      }
+      case 'report_roleplay': {
+        const r = await m.reportRoleplay(!!a.unaided);
+        if (a.notes) this.lesson!.mainMistake ??= String(a.notes);
+        return r.advancedTo ? { result: `saved; the next lesson moves on to topic ${r.advancedTo}` } : { result: 'saved' };
+      }
+      case 'save_summary':
+        await m.saveSummary(a);
+        return { result: 'saved' };
+      case 'save_assessment':
+        await m.saveAssessment({ solid: String(a.solid ?? ''), weak: String(a.weak ?? ''), repeat: String(a.repeat ?? '') });
+        return { result: 'saved' };
+      default:
+        return { error: `unknown tool ${c.name}` };
+    }
+  }
+
+  /** The app, not the model's memory, says what was taught today (context may have been compressed). */
+  private async sendTodayItems(): Promise<void> {
+    if (!this.lesson) return;
+    const items = await db.allItems();
+    const ids = new Set([...this.lesson.itemsAdded, ...this.lesson.results.map((r) => r.itemId)]);
+    const today = items.filter((i) => ids.has(i.id)).map((i) => `${i.article ? `${i.article} ` : ''}${i.german} = ${i.english}`);
+    const missed = [...new Set(this.lesson.results.filter((r) => !r.correct).map((r) => r.german))];
+    this.live?.sendText(
+      `[APP] For the wrap-up, the items practised today are: ${today.join('; ') || 'none recorded'}.${missed.length ? ` Missed today: ${missed.join('; ')}.` : ''}`,
+    );
+  }
+
+  private showPhrase(german: string, english?: string): void {
+    if (!german) return;
+    this.phraseShownThisTurn = true;
+    this.ui.phrase(german, english);
+  }
+
+  private onInputText(t: string): void {
+    this.closeTutorLine();
+    if (!this.curYou) {
+      this.curYou = { who: 'you', text: '', at: new Date().toISOString() };
+      this.lines.push(this.curYou);
+    }
+    this.curYou.text += t;
+    this.ui.transcript(this.lines);
+  }
+
+  private onOutputText(t: string): void {
+    this.closeYouLine();
+    if (!this.curTutor) {
+      this.curTutor = { who: 'tutor', text: '', at: new Date().toISOString() };
+      this.lines.push(this.curTutor);
+    }
+    this.curTutor.text += t;
+    this.ui.transcript(this.lines);
+  }
+
+  private onTurnComplete(): void {
+    const tutorText = this.curTutor?.text ?? '';
+    this.closeTutorLine();
+    if (!this.phraseShownThisTurn && tutorText) {
+      const p = pickGermanPhrase(tutorText);
+      if (p) this.ui.phrase(p);
+    }
+    this.phraseShownThisTurn = false;
+    if (this.state === 'ending') {
+      clearTimeout(this.endingTimer);
+      // let the goodbye finish playing
+      this.endingTimer = window.setTimeout(() => void this.end(), 3500);
+    }
+  }
+
+  private closeYouLine(): void {
+    if (this.curYou) this.curYou.text = this.curYou.text.trim();
+    this.curYou = null;
+  }
+  private closeTutorLine(): void {
+    if (this.curTutor) this.curTutor.text = this.curTutor.text.trim();
+    this.curTutor = null;
+  }
+  private appLine(text: string): void {
+    this.closeYouLine();
+    this.closeTutorLine();
+    this.lines.push({ who: 'app', text, at: new Date().toISOString() });
+    this.ui.transcript(this.lines);
+  }
+
+  // ---------- persistence ----------
+
+  private async saveResume(): Promise<void> {
+    if (!this.lesson || !this.clock || this.state === 'ended') return;
+    this.lastSave = performance.now();
+    const handle = this.live?.resumptionHandle;
+    const r: ResumeState = {
+      id: 'resume',
+      lessonId: this.lesson.id,
+      elapsedMs: this.clock.elapsedMs,
+      partIndex: this.clock.partIndex,
+      partStartedAtMs: this.clock.partStartedAtMs,
+      handle,
+      handleAt: handle ? new Date().toISOString() : undefined,
+      savedAt: new Date().toISOString(),
+    };
+    this.lesson.transcript = this.lines;
+    try {
+      await db.putResume(r);
+      await db.putLesson(this.lesson);
+    } catch {
+      /* storage full or closed; try again next tick */
+    }
+  }
+
+  // ---------- misc ----------
+
+  private async acquireWakeLock(): Promise<void> {
+    try {
+      if ('wakeLock' in navigator && !this.wakeLock) {
+        this.wakeLock = await navigator.wakeLock.request('screen');
+        this.wakeLock.addEventListener('release', () => (this.wakeLock = null));
+      }
+    } catch {
+      /* not allowed right now */
+    }
+  }
+  private releaseWakeLock(): void {
+    void this.wakeLock?.release();
+    this.wakeLock = null;
+  }
+
+  private fail(msg: string): void {
+    this.setState('error', msg);
+  }
+
+  private setState(s: LessonState, message: string): void {
+    this.state = s;
+    this.message = message;
+    this.emit();
+  }
+
+  private emit(): void {
+    const rem = this.clock?.remaining() ?? { part: 0, lesson: 0 };
+    this.ui.update({
+      state: this.state,
+      partLabel: this.clock?.currentPart?.label ?? (this.clock?.finished ? 'Goodbye' : ''),
+      partRemainingMs: rem.part,
+      lessonRemainingMs: rem.lesson,
+      message: this.message,
+      short: this.plan?.short ?? false,
+      slower: this.slower,
+    });
+  }
+}
+
+function micError(e: unknown): string {
+  const n = (e as DOMException)?.name;
+  if (n === 'NotAllowedError') return 'Microphone permission was refused. Allow the microphone for this site in your browser settings, then try again.';
+  if (n === 'NotFoundError') return 'No microphone found.';
+  return `Microphone problem: ${(e as Error)?.message ?? e}`;
+}
