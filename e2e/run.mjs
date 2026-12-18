@@ -187,8 +187,12 @@ await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(300);
 
+// Tap the "Lesson N" title to change the lesson
+await page.selectOption('.part-select', 't:3');
+(await page.textContent('.part > span')).includes('Topic 3') ? ok('tapping the Lesson title changes the lesson') : fail(`title ${await page.textContent('.part > span')}`);
+(await page.inputValue('.lesson-pick')) === 't:3' ? ok('title and list stay in step') : fail('not synced');
 // Topic picker
-await page.selectOption('.lesson select[aria-label=Topic]', '4');
+await page.selectOption('.lesson-pick', 't:4');
 let n0 = sockets.length;
 await page.waitForTimeout(1100);
 await page.click('button.big:has-text("Start")');
@@ -205,7 +209,7 @@ const d1 = page.locator('details', { has: page.locator('summary', { hasText: '#1
 await d1.locator('summary').click();
 await d1.locator('button:has-text("words again")').click();
 await page.waitForTimeout(300);
-(await page.locator('.banner', { hasText: 'Redo of lesson 1' }).count()) === 1 ? ok('redo banner shown') : fail('no redo banner');
+(await page.inputValue('.lesson-pick')).startsWith('r:') ? ok('Progress → repeat preselects that lesson on the front page') : fail('repeat not preselected');
 n0 = sockets.length;
 await page.waitForTimeout(1100);
 await page.click('button.big:has-text("Start")');
@@ -213,7 +217,19 @@ for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) 
 const rp = sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text;
 rp.includes('redo lesson 1') && rp.includes('- Guten Tag = Good day') && !rp.includes('- Danke =') ? ok('redo reviews lesson 1 words only') : fail('redo prompt wrong');
 await page.screenshot({ path: 'e2e/06-redo.png' });
-(await page.locator('.banner', { hasText: 'Redo of lesson 1' }).count()) === 0 ? ok('redo banner hidden once started') : fail('banner still shown');
+(await page.isVisible('.lesson-pick')) ? fail('picker still shown during lesson') : ok('picker hidden once started');
+await page.waitForTimeout(1100);
+await page.click('button.big.stop');
+await page.waitForTimeout(1200);
+// Repeat chosen straight from the front page
+const opts = await page.locator('.lesson-pick option').allTextContents();
+opts.some((o) => o.startsWith('Lesson 1 ·')) ? ok('front page lists past lessons to repeat') : fail(`options ${opts}`);
+const v1 = await page.locator('.lesson-pick option', { hasText: 'Lesson 1 ·' }).getAttribute('value');
+await page.selectOption('.lesson-pick', v1);
+n0 = sockets.length;
+await page.click('button.big:has-text("Start")');
+for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
+sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text.includes('redo lesson 1') ? ok('repeat from front page works') : fail('front-page repeat failed');
 (await page.textContent('.phrase .de')) === '' ? ok('old phrase cleared') : fail(`phrase ${await page.textContent('.phrase .de')}`);
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');

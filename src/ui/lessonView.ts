@@ -5,6 +5,7 @@ import { getApiKey } from '../data/settings';
 import { LessonController, type Snapshot } from '../lesson/controller';
 import { formatClock } from '../lesson/plan';
 import { TOPICS } from '../lesson/topics';
+import { lessonItemIds } from '../lesson/memory';
 import { h } from './dom';
 import { backupNow } from './settingsView';
 
@@ -22,11 +23,19 @@ function buildUI() {
   const partSelect = h('select', { class: 'part-select', 'aria-label': 'Go to part' }) as HTMLSelectElement;
   const part = h('div', { class: 'part' }, partText, partSelect);
   partSelect.addEventListener('change', () => {
+    if (!lessonRunning()) {
+      // Front page: the title picks the lesson.
+      topicSelect.value = partSelect.value;
+      syncTitle();
+      return;
+    }
     const i = Number(partSelect.value);
     if (!Number.isNaN(i)) controller?.goToPart(i);
   });
-  const topicSelect = h('select', { 'aria-label': 'Topic' }) as HTMLSelectElement;
-  const topicRow = h('div', { class: 'row' }, topicSelect);
+  // Front page: one clear list to choose the lesson — next one, any topic, or repeat a past lesson.
+  const topicSelect = h('select', { 'aria-label': 'Choose lesson', class: 'lesson-pick' }) as HTMLSelectElement;
+  topicSelect.addEventListener('change', () => syncTitle());
+  const topicRow = h('section', { class: 'pick' }, h('div', { class: 'pick-title' }, 'Choose your lesson'), topicSelect);
   const clock = h('div', { class: 'clock' }, '30:00');
   const sub = h('div', { class: 'sub' }, h('span', {}, ''), h('span', {}, ''));
   const level = h('div', { class: 'level' }, h('div'));
@@ -72,10 +81,11 @@ export async function lessonView(): Promise<HTMLElement> {
       const st = controller!.currentState;
       if (st === 'live' || st === 'reconnecting' || st === 'connecting' || st === 'ending' || st === 'paused') void controller!.end();
       else {
-        const topic = u.topicSelect.value === '' ? undefined : Number(u.topicSelect.value);
-        const redo = pendingRedo;
+        const v = u.topicSelect.value;
+        const topic = v.startsWith('t:') ? Number(v.slice(2)) : undefined;
+        const redoOf = v.startsWith('r:') ? v.slice(2) : undefined;
         pendingRedo = null;
-        void controller!.start(u.shortBox.checked, { topic, redoOf: redo?.id });
+        void controller!.start(u.shortBox.checked, { topic, redoOf });
       }
     });
     u.resumeBtn.addEventListener('click', () => void controller!.resume());
@@ -118,22 +128,36 @@ async function refreshIdleExtras(): Promise<void> {
   }
   const nextNo = meta.lessonCount + 1;
   u.partText.textContent = `Lesson ${nextNo}`;
-  u.partSelect.style.display = 'none';
-  if (pendingRedo) {
-    const r = pendingRedo;
-    u.topicRow.style.display = 'none';
-    u.banners.append(
-      h('div', { class: 'banner' }, `Redo of lesson ${r.number}: tap Start to practise the same words again.`, h('button', { onclick: () => { pendingRedo = null; void refreshIdleExtras(); } }, 'Cancel redo')),
-    );
-  } else {
-    u.topicRow.style.display = '';
-    const keep = u.topicSelect.value;
-    u.topicSelect.replaceChildren(
-      h('option', { value: '' }, `Topic: next up (${meta.currentTopic}. ${short(TOPICS[meta.currentTopic - 1].title)})`),
-      ...TOPICS.map((t) => h('option', { value: String(t.id) }, `Topic ${t.id}: ${short(t.title)}${meta.topicsMastered.includes(t.id) ? ' ✓' : ''}`)),
-    );
-    u.topicSelect.value = keep;
-  }
+  u.partText.dataset.next = `Lesson ${nextNo}`;
+  u.topicRow.style.display = '';
+  u.controls.style.display = 'none'; // lesson buttons appear once a lesson starts
+  const keep = pendingRedo ? `r:${pendingRedo.id}` : u.topicSelect.value;
+  const past = (await db.allLessons()).filter((l) => !l.redoOf && lessonItemIds(l).size > 0).reverse();
+  const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const optionNodes: Node[] = ([
+    h('option', { value: '' }, `▶ Next: lesson ${nextNo} — ${short(TOPICS[meta.currentTopic - 1].title)}`),
+    h(
+      'optgroup',
+      { label: 'New lesson on a topic' },
+      ...TOPICS.map((t) => h('option', { value: `t:${t.id}` }, `${t.id}. ${short(t.title)}${meta.topicsMastered.includes(t.id) ? ' ✓' : ''}`)),
+    ),
+    past.length
+      ? h(
+          'optgroup',
+          { label: 'Repeat a past lesson (same words)' },
+          ...past.map((l) => h('option', { value: `r:${l.id}` }, `Lesson ${l.number} · ${date(l.startedAt)} · ${short(TOPICS[l.topic - 1].title)}`)),
+        )
+      : null,
+  ] as (Node | null)[]).filter((x): x is Node => !!x);
+  u.topicSelect.replaceChildren(...optionNodes);
+  // The "Lesson N ▾" title is the same list: tap it to change the lesson.
+  u.partSelect.replaceChildren(...optionNodes.map((n) => n.cloneNode(true)));
+  u.partSelect.dataset.sig = '';
+  u.partSelect.style.display = '';
+  u.topicSelect.value = keep;
+  if (u.topicSelect.value !== keep) u.topicSelect.value = '';
+  syncTitle();
+  pendingRedo = null;
 }
 
 function render(s: Snapshot): void {
@@ -147,6 +171,7 @@ function render(s: Snapshot): void {
   u.shortChip.style.display = busy || s.state === 'paused' ? 'none' : '';
   if (busy || s.state === 'paused') {
     u.topicRow.style.display = 'none';
+    u.controls.style.display = '';
     u.banners.replaceChildren();
   }
   // Part picker: tap the part name to jump to any part.
@@ -195,4 +220,16 @@ function renderTranscript(lines: TranscriptLine[]): void {
 
 function short(t: string): string {
   return t.length > 34 ? `${t.slice(0, 32)}…` : t;
+}
+
+/** Title on the front page shows the chosen lesson, with ▾ to say it can be tapped. */
+function syncTitle(): void {
+  const u = ui!;
+  if (lessonRunning()) return;
+  u.partSelect.value = u.topicSelect.value;
+  const opt = u.topicSelect.selectedOptions[0];
+  const v = u.topicSelect.value;
+  const next = u.partText.dataset.next ?? 'Lesson';
+  const label = v === '' ? next : v.startsWith('t:') ? `${next} · Topic ${v.slice(2)}` : `Repeat ${opt?.textContent?.split(' · ')[0] ?? 'lesson'}`;
+  u.partText.textContent = `${label} ▾`;
 }
