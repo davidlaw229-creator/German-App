@@ -24,7 +24,7 @@ export function progressMarkdown(meta: Meta, items: Item[], lessons: LessonRecor
   out.push('', '## Lesson history', '');
   if (!lessons.length) out.push('No lessons yet.');
   for (const l of [...lessons].reverse()) {
-    out.push(`### Lesson ${l.number} — ${l.startedAt.slice(0, 10)}${l.short ? ' (short)' : ''}${l.kind === 'consolidation' ? ' (progress check)' : ''}`);
+    out.push(`### Lesson ${l.number} — ${l.startedAt.slice(0, 10)}${l.short ? ' (short)' : ''}${l.kind === 'consolidation' ? ' (progress check)' : ''}${l.redoOf ? ` (redo of lesson ${l.redoOf.number})` : ''}`);
     out.push(`Topic ${l.topic}. ${l.results.filter((r) => r.correct).length} right, ${l.results.filter((r) => !r.correct).length} wrong, ${l.itemsAdded.length} new.${l.completed ? '' : ' Ended early.'}`);
     if (l.summary) out.push(`Summary: ${l.summary}`);
     if (l.mainMistake) out.push(`Main mistake: ${l.mainMistake}`);

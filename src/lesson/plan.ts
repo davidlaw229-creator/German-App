@@ -11,7 +11,7 @@ export interface Part {
   minutes: number;
 }
 
-export type LessonKind = 'normal' | 'consolidation';
+export type LessonKind = 'normal' | 'consolidation' | 'redo';
 
 export interface LessonPlan {
   kind: LessonKind;
@@ -35,7 +35,12 @@ const part = (id: PartId, minutes: number): Part => ({ id, label: LABEL[id], min
  * @param fullLessonNumber 1-based number of this lesson among FULL lessons (ignored when short).
  * @param short 10-minute lesson.
  */
-export function buildPlan(lessonNumber: number, fullLessonNumber: number, short: boolean): LessonPlan {
+export function buildPlan(lessonNumber: number, fullLessonNumber: number, short: boolean, redo = false): LessonPlan {
+  if (redo) {
+    // Practise a past lesson's words again: no new material.
+    const parts = short ? [part('review', 4), part('roleplay', 6)] : [part('review', 10), part('roleplay', 15), part('wrapup', 5)];
+    return { kind: 'redo', short, parts, totalMs: parts.reduce((s, p) => s + p.minutes * 60_000, 0) };
+  }
   const first = lessonNumber === 1;
   let parts: Part[];
   let kind: LessonKind = 'normal';

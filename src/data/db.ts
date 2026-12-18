@@ -15,6 +15,8 @@ export interface LessonRecord {
   short: boolean;
   kind: LessonKind;
   topic: number;
+  /** id and number of the past lesson this one redoes */
+  redoOf?: { id: string; number: number };
   startedAt: string;
   endedAt?: string;
   completed: boolean;

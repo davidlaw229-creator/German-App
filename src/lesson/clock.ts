@@ -73,6 +73,15 @@ export class LessonClock {
     return { type: 'part', part: this.plan.parts[this.partIndex], index: this.partIndex, reason: 'next' };
   }
 
+  /** Jump to any part (forward or back); it gets its full time. */
+  goTo(index: number): ClockEvent | null {
+    if (index < 0 || index >= this.plan.parts.length || index === this.partIndex || this.done) return null;
+    this.partIndex = index;
+    this.partStartedAtMs = this.elapsedMs;
+    this.warned = false;
+    return { type: 'part', part: this.plan.parts[index], index, reason: 'next' };
+  }
+
   /** "Wrap up": jump to the wrap-up part now. */
   wrapUp(): ClockEvent | null {
     const w = wrapUpIndex(this.plan);

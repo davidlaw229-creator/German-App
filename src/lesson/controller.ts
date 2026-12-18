@@ -8,10 +8,17 @@ import { getApiKey, getSettings } from '../data/settings';
 import { LiveError, LiveSession, type FunctionCall } from '../live/client';
 import { LessonClock, type ClockEvent } from './clock';
 import { isConfused, isRepeatRequest, pickGermanPhrase } from './german';
-import { buildContext, factualSummary, LessonMemory } from './memory';
+import { buildContext, factualSummary, LessonMemory, lessonItemIds } from './memory';
 import { buildPlan, type LessonPlan } from './plan';
 import { appMsg, buildSystemPrompt, partDescription } from './prompt';
 import { TOOL_DECLARATIONS } from './tools';
+
+export interface StartChoice {
+  /** topic to practise; default: the next topic in order */
+  topic?: number;
+  /** id of a past lesson to redo */
+  redoOf?: string;
+}
 
 export type LessonState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'paused' | 'ending' | 'ended' | 'error';
 
@@ -58,6 +65,9 @@ export class LessonController {
     window.addEventListener('pagehide', () => void this.saveResume());
     this.audio.onChunk = (b64) => this.live?.sendAudio(b64);
     this.audio.onLevel = (l) => this.ui.micLevel(l);
+    this.audio.onMicLost = () => {
+      if (this.isActive()) void this.pause('The microphone stopped. Tap Resume to continue.');
+    };
     this.audio.onStateChange = (s) => {
       // iOS reports 'interrupted' during a phone call.
       if ((s === 'interrupted' || s === 'suspended') && this.isActive()) void this.pause('Interrupted. Tap Resume to continue.');
@@ -74,9 +84,9 @@ export class LessonController {
 
   // ---------- starting ----------
 
-  async start(short: boolean): Promise<void> {
+  async start(short: boolean, choice: StartChoice = {}): Promise<void> {
     try {
-      await this.startInner(short);
+      await this.startInner(short, choice);
     } catch (e) {
       // Never leave the screen stuck on "Connecting…".
       this.live?.close();
@@ -89,12 +99,13 @@ export class LessonController {
   /** End the current lesson (it is saved) and start a new one of the same length. */
   async restart(): Promise<void> {
     const short = this.plan?.short ?? false;
+    const choice: StartChoice = { topic: this.lesson?.topic, redoOf: this.lesson?.redoOf?.id };
     void this.audio.ctx?.resume(); // while still inside the tap, for iOS
     await this.end();
-    await this.start(short);
+    await this.start(short, choice);
   }
 
-  private async startInner(short: boolean): Promise<void> {
+  private async startInner(short: boolean, choice: StartChoice): Promise<void> {
     if (!getApiKey()) {
       this.fail('Add your Gemini API key in Settings first.');
       return;
@@ -106,10 +117,13 @@ export class LessonController {
       this.fail(micError(e));
       return;
     }
+    await this.finishAbandoned();
     const meta = await db.getMeta();
+    const redoSource = choice.redoOf ? await db.getLesson(choice.redoOf) : undefined;
     const number = meta.lessonCount + 1;
-    const fullNumber = short ? null : meta.fullLessonCount + 1;
-    this.plan = buildPlan(number, fullNumber ?? 0, short);
+    // Redo lessons don't count towards the every-seventh progress check.
+    const fullNumber = short || redoSource ? null : meta.fullLessonCount + 1;
+    this.plan = buildPlan(number, fullNumber ?? 0, short, !!redoSource);
     await db.putMeta({ ...meta, lessonCount: number, fullLessonCount: fullNumber ?? meta.fullLessonCount });
     this.lesson = {
       id: crypto.randomUUID(),
@@ -117,7 +131,8 @@ export class LessonController {
       fullNumber,
       short,
       kind: this.plan.kind,
-      topic: meta.currentTopic,
+      topic: redoSource?.topic ?? choice.topic ?? meta.currentTopic,
+      redoOf: redoSource ? { id: redoSource.id, number: redoSource.number } : undefined,
       startedAt: new Date().toISOString(),
       completed: false,
       partsReached: [this.plan.parts[0].id],
@@ -130,7 +145,8 @@ export class LessonController {
     this.clock = new LessonClock(this.plan);
     this.lines = [];
     this.ui.transcript(this.lines);
-    const ctx = await buildContext();
+    this.ui.phrase('', ''); // clear the last lesson's phrase
+    const ctx = await this.context();
     const ok = await this.openSession(undefined, false);
     if (!ok) return;
     this.live!.sendText(appMsg.start(this.plan, ctx.hasHistory));
@@ -148,7 +164,7 @@ export class LessonController {
         return;
       }
       this.lesson = lesson;
-      this.plan = buildPlan(lesson.number, lesson.fullNumber ?? 0, lesson.short);
+      this.plan = buildPlan(lesson.number, lesson.fullNumber ?? 0, lesson.short, lesson.kind === 'redo');
       this.clock = new LessonClock(this.plan, r);
       this.memory = new LessonMemory(lesson);
       this.lines = [...lesson.transcript];
@@ -176,13 +192,14 @@ export class LessonController {
    */
   private async openSession(handle: string | undefined, withResumePrompt: boolean, quiet = false): Promise<boolean> {
     const plan = this.plan!;
-    const ctx = await buildContext();
+    const ctx = await this.context();
     const clock = this.clock!;
     const systemPrompt = buildSystemPrompt({
       plan,
       lessonNumber: this.lesson!.number,
       topicId: this.lesson!.topic,
       ctx,
+      redoOf: this.lesson!.redoOf?.number,
       resume: withResumePrompt
         ? {
             partIndex: Math.min(clock.partIndex, plan.parts.length - 1),
@@ -284,7 +301,37 @@ export class LessonController {
     }
   }
 
+  /** A lesson left paused and never resumed: give it a summary and clear the Resume. */
+  private async finishAbandoned(): Promise<void> {
+    const r = await db.getResume();
+    if (!r) return;
+    const old = await db.getLesson(r.lessonId);
+    if (old && !old.endedAt) {
+      old.endedAt = r.savedAt;
+      if (!old.summary) old.summary = factualSummary(old, await db.allItems());
+      await db.putLesson(old);
+    }
+    await db.clearResume();
+  }
+
+  private async context() {
+    const src = this.lesson?.redoOf ? await db.getLesson(this.lesson.redoOf.id) : undefined;
+    return buildContext(new Date(), src ? lessonItemIds(src) : undefined);
+  }
+
   // ---------- controls ----------
+
+  /** Jump to any part of the lesson. */
+  goToPart(index: number): void {
+    if (!this.clock || !this.live) return;
+    const ev = this.clock.goTo(index);
+    if (ev) this.onClockEvent(ev);
+    this.emit();
+  }
+
+  get parts(): { label: string; current: boolean }[] {
+    return (this.plan?.parts ?? []).map((p, i) => ({ label: p.label, current: i === this.clock?.partIndex }));
+  }
 
   button(action: 'slower' | 'again' | 'english' | 'next' | 'wrap_up'): void {
     if (!this.live || !this.clock) return;

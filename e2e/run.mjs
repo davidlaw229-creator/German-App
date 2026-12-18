@@ -50,6 +50,7 @@ await page.screenshot({ path: 'e2e/02-settings.png', fullPage: true });
 
 // Lesson
 await page.click('nav >> text=Lesson');
+await page.waitForTimeout(1100);
 await page.click('button.big:has-text("Start")');
 await page.waitForFunction(() => document.querySelector('button.big.stop')?.textContent === 'End', null, { timeout: 5000 });
 ok('lesson started');
@@ -93,7 +94,7 @@ s1.sent.at(-1)?.realtimeInput?.text?.includes('Slower') || s1.sent.some((m) => m
 // spoken "next" via lesson_control
 s1.ws.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'n1', name: 'lesson_control', args: { action: 'next' } }] } }));
 await page.waitForTimeout(300);
-(await page.textContent('.part')) === 'Role-play' ? ok('spoken Next moves to Role-play') : fail(`part ${await page.textContent('.part')}`);
+(await page.textContent('.part > span')).startsWith('Role-play') ? ok('spoken Next moves to Role-play') : fail(`part ${await page.textContent('.part > span')}`);
 
 // goAway -> seamless handover with handle
 s1.ws.send(JSON.stringify({ sessionResumptionUpdate: { newHandle: 'HANDLE-1', resumable: true } }));
@@ -125,9 +126,10 @@ await page.click('button:has-text("Resume")');
 await page.waitForTimeout(800);
 const s3 = sockets.at(-1);
 s3.sent[0].setup.sessionResumption?.handle === 'HANDLE-1' ? ok('resume uses saved handle') : fail(`resume setup ${JSON.stringify(s3.sent[0].setup.sessionResumption)}`);
-(await page.textContent('.part')) === 'Wrap-up' ? ok('resumed in the right part') : fail(`part after resume ${await page.textContent('.part')}`);
+(await page.textContent('.part > span')).startsWith('Wrap-up') ? ok('resumed in the right part') : fail(`part after resume ${await page.textContent('.part > span')}`);
 
 // end lesson
+await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(500);
 (await page.textContent('.msg')).includes('Lesson saved') ? ok('lesson saved at end') : fail(`end msg ${await page.textContent('.msg')}`);
@@ -140,6 +142,7 @@ await page.screenshot({ path: 'e2e/05-progress.png', fullPage: true });
 
 // next lesson: missed item is reviewed
 await page.click('nav >> text=Lesson');
+await page.waitForTimeout(1100);
 await page.click('button.big:has-text("Start")');
 await page.waitForTimeout(800);
 const s4 = sockets.at(-1);
@@ -147,6 +150,12 @@ const p2 = s4.sent[0].setup.systemInstruction.parts[0].text;
 p2.includes('Items due for review:\n- Guten Tag = Good day') ? ok('missed item due in next lesson') : fail('missed item not in review');
 const start2 = s4.sent.find((m) => m.realtimeInput?.text)?.realtimeInput.text ?? '';
 start2.includes('starts now with: Review') ? ok('lesson 2 starts with review') : fail(start2);
+
+// Part picker: jump straight to Wrap-up
+await page.selectOption('.part-select', { label: 'Wrap-up' });
+await page.waitForTimeout(300);
+(await page.textContent('.part > span')).startsWith('Wrap-up') ? ok('part picker jumps to Wrap-up') : fail(`part ${await page.textContent('.part > span')}`);
+s4.sent.some((m) => m.realtimeInput?.text?.includes('Switch now to: Wrap-up')) ? ok('model told about the part change') : fail('no part-change message');
 
 // Restart: ends lesson 2 and starts a new one
 s4.ws.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'x1', name: 'add_item', args: { german: 'Danke', english: 'thanks' } }] } }));
@@ -159,11 +168,46 @@ sockets.length > before ? ok('Restart opens a new lesson') : fail('restart did n
 (await page.textContent('button.big.stop')) === 'End' ? ok('new lesson running after Restart') : fail('not running after restart');
 const lessonCount = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('german-tutor'); r.onsuccess = () => { const q = r.result.transaction('lessons').objectStore('lessons').getAll(); q.onsuccess = () => res(q.result.length); }; }));
 lessonCount === 3 ? ok('restarted lesson was saved') : fail(`lessons ${lessonCount}`);
+await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(300);
+await page.waitForTimeout(1100);
 await page.click('button.big:has-text("Start")');
 await page.waitForTimeout(800);
 (await page.textContent('button.big.stop')) === 'End' ? ok('Start works again after End') : fail('start after end');
+await page.waitForTimeout(1100);
+await page.click('button.big.stop');
+await page.waitForTimeout(300);
+
+// Topic picker
+await page.selectOption('.lesson select[aria-label=Topic]', '4');
+let n0 = sockets.length;
+await page.waitForTimeout(1100);
+await page.click('button.big:has-text("Start")');
+for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
+sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text.includes('Current topic: Ordering food') ? ok('chosen topic used') : fail('topic not used');
+await page.waitForTimeout(1100);
+await page.click('button.big.stop');
+await page.waitForTimeout(300);
+
+// Redo lesson 1 from Progress
+await page.click('text=Progress');
+await page.waitForTimeout(300);
+const d1 = page.locator('details', { has: page.locator('summary', { hasText: '#1 ' }) });
+await d1.locator('summary').click();
+await d1.locator('button:has-text("words again")').click();
+await page.waitForTimeout(300);
+(await page.locator('.banner', { hasText: 'Redo of lesson 1' }).count()) === 1 ? ok('redo banner shown') : fail('no redo banner');
+n0 = sockets.length;
+await page.waitForTimeout(1100);
+await page.click('button.big:has-text("Start")');
+for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
+const rp = sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text;
+rp.includes('redo lesson 1') && rp.includes('- Guten Tag = Good day') && !rp.includes('- Danke =') ? ok('redo reviews lesson 1 words only') : fail('redo prompt wrong');
+await page.screenshot({ path: 'e2e/06-redo.png' });
+(await page.locator('.banner', { hasText: 'Redo of lesson 1' }).count()) === 0 ? ok('redo banner hidden once started') : fail('banner still shown');
+(await page.textContent('.phrase .de')) === '' ? ok('old phrase cleared') : fail(`phrase ${await page.textContent('.phrase .de')}`);
+await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 
 // key appears nowhere except localStorage

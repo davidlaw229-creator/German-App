@@ -131,10 +131,23 @@ export interface LessonContext {
   solid: Item[];
 }
 
-export async function buildContext(now = new Date()): Promise<LessonContext> {
+/** Items a lesson taught or tested. */
+export function lessonItemIds(l: LessonRecord): Set<string> {
+  return new Set([...l.itemsAdded, ...l.results.map((r) => r.itemId)]);
+}
+
+/** @param focusIds when redoing a past lesson: review exactly those items. */
+export async function buildContext(now = new Date(), focusIds?: Set<string>): Promise<LessonContext> {
   const items = await db.allItems();
   const lessons = (await db.allLessons()).filter((l) => l.results.length || l.itemsAdded.length || l.summary);
-  const { due, extra } = selectForReview(items, now);
+  let { due, extra } = selectForReview(items, now);
+  if (focusIds) {
+    due = items
+      .filter((i) => focusIds.has(i.id))
+      .sort((a, b) => (b.streak === 0 && b.wrong > 0 ? 1 : 0) - (a.streak === 0 && a.wrong > 0 ? 1 : 0))
+      .slice(0, 12);
+    extra = [];
+  }
   const recentMistakes: { german: string; said?: string }[] = [];
   for (const l of lessons.slice(-3).reverse()) {
     for (const r of l.results) {

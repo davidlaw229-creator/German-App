@@ -263,7 +263,8 @@ export class LiveSession {
     while (this.reconnectAttempts < MAX_RECONNECT_ATTEMPTS && !this.closedByUs) {
       this.reconnectAttempts++;
       this.cb.onStatus('reconnecting', closeError(ev).message);
-      await sleep(400 * 2 ** (this.reconnectAttempts - 1));
+      await sleep(Math.min(15_000, 500 * 2 ** (this.reconnectAttempts - 1)));
+      await waitOnline(20_000);
       if (this.closedByUs) return;
       try {
         if (!this.handle) break;
@@ -329,3 +330,17 @@ function closeError(ev: CloseEvent): LiveError {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** If the phone is offline (tunnel, lift), wait until it is back, up to maxMs. */
+function waitOnline(maxMs: number): Promise<void> {
+  if (typeof navigator === 'undefined' || navigator.onLine !== false || typeof window === 'undefined') return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      window.removeEventListener('online', done);
+      clearTimeout(t);
+      resolve();
+    };
+    const t = setTimeout(done, maxMs);
+    window.addEventListener('online', done);
+  });
+}

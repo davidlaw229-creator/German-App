@@ -135,7 +135,7 @@ describe('Live session events', () => {
     await s.connect();
     FakeWS.all[0].recv({ sessionResumptionUpdate: { newHandle: 'H-1', resumable: true } });
     FakeWS.all[0].close(1011, 'internal');
-    await new Promise((r) => setTimeout(r, 450));
+    await new Promise((r) => setTimeout(r, 700));
     expect(FakeWS.all[1].sent[0].setup.sessionResumption).toEqual({ handle: 'H-1' });
     expect(cb.onStatus).toHaveBeenLastCalledWith('live');
 
@@ -151,9 +151,9 @@ describe('Live session events', () => {
     await s2.connect();
     FakeWS.all.at(-1)!.recv({ sessionResumptionUpdate: { newHandle: 'H-2', resumable: true } });
     FakeWS.all.at(-1)!.close(1011, 'boom');
-    await new Promise((r) => setTimeout(r, 3500));
+    await new Promise((r) => setTimeout(r, 17_000));
     expect(cb2.onNeedFreshSession).toHaveBeenCalledTimes(1);
-  });
+  }, 25_000);
 });
 
 describe('tool call ordering', () => {

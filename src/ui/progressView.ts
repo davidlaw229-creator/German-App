@@ -1,7 +1,8 @@
 import { shareOrDownload } from '../data/backup';
 import { db } from '../data/db';
 import { label, progressMarkdown } from '../data/report';
-import { advanceTopic } from '../lesson/memory';
+import { advanceTopic, lessonItemIds } from '../lesson/memory';
+import { setPendingRedo } from './lessonView';
 import { isWeak } from '../lesson/srs';
 import { TOPICS } from '../lesson/topics';
 import { h } from './dom';
@@ -56,11 +57,19 @@ export async function progressView(): Promise<HTMLElement> {
             h(
               'details',
               {},
-              h('summary', {}, `#${l.number} · ${new Date(l.startedAt).toLocaleDateString()}${l.short ? ' · short' : ''}${l.kind === 'consolidation' ? ' · progress check' : ''} — ✓${l.results.filter((r) => r.correct).length} ✗${l.results.filter((r) => !r.correct).length}`),
+              h('summary', {}, `#${l.number} · ${new Date(l.startedAt).toLocaleDateString()}${l.short ? ' · short' : ''}${l.kind === 'consolidation' ? ' · progress check' : ''}${l.redoOf ? ` · redo of #${l.redoOf.number}` : ''} — ✓${l.results.filter((r) => r.correct).length} ✗${l.results.filter((r) => !r.correct).length}`),
               l.summary ? h('p', {}, l.summary) : null,
               l.mainMistake ? h('p', {}, `Main mistake: ${l.mainMistake}`) : null,
               l.practiceSentence ? h('p', {}, `Say aloud: ${l.practiceSentence}`) : null,
               l.assessment ? h('p', {}, `Solid: ${l.assessment.solid}. Weak: ${l.assessment.weak}. Repeat: ${l.assessment.repeat}.`) : null,
+              lessonItemIds(l).size
+                ? h('button', {
+                    onclick: () => {
+                      setPendingRedo({ id: l.redoOf?.id ?? l.id, number: l.redoOf?.number ?? l.number });
+                      location.hash = '#/';
+                    },
+                  }, `Practise these ${lessonItemIds(l).size} words again`)
+                : null,
             ),
           ),
         )

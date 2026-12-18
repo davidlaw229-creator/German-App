@@ -16,7 +16,9 @@ A 30-minute spoken German lesson every day, on your phone. Speak English, German
 ## Using it
 
 - **Start / End**, a countdown and the current part. Tick *Short lesson* for 10 minutes.
-- **Slower, Again, In English, Next, Wrap up**: tap them or just say them.
+- **Slower, Again, In English, Next, Wrap up**: tap them or just say them. **Restart** saves the lesson and starts a new one.
+- Before Start, pick a **topic** (default: the next one). During a lesson, tap the **part name** to jump to any part.
+- **Progress → a past lesson → Practise these words again** redoes that lesson.
 - Interrupt the tutor any time; it stops at once. If it cuts you off while you think, raise *Pause before my turn ends* in Settings.
 - A call or app switch pauses the lesson; tap **Resume**.
 - **Progress** shows topics, weak items and history; *Export to Markdown*.

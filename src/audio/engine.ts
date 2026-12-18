@@ -18,6 +18,7 @@ export class AudioEngine {
   onChunk: (b64: string) => void = () => {};
   onLevel: (level: number) => void = () => {};
   onStateChange: (s: AudioContextState | 'interrupted') => void = () => {};
+  onMicLost: () => void = () => {};
 
   /** Must be called from a tap (user gesture). */
   async start(deviceId: string): Promise<void> {
@@ -75,6 +76,13 @@ export class AudioEngine {
       this.onChunk(bytesToBase64(ev.data));
     };
     this.source.connect(this.node);
+    // AirPods connected/disconnected or mic taken by another app: reopen with the default mic.
+    const track = this.stream.getAudioTracks()[0];
+    track.onended = () => {
+      if (this.stream?.getAudioTracks()[0] !== track) return;
+      this.stopMic();
+      void this.openMic('').catch(() => this.onMicLost());
+    };
     // Worklet must be pulled by the graph; route through a muted gain so nothing is heard.
     const mute = ctx.createGain();
     mute.gain.value = 0;

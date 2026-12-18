@@ -116,6 +116,8 @@ export interface PromptInput {
   ctx: LessonContext;
   /** Present when we must start a fresh connection in the middle of a lesson. */
   resume?: { partIndex: number; minutesLeftInPart: number; recentTranscript: string };
+  /** number of the past lesson being redone */
+  redoOf?: number;
 }
 
 export function buildSystemPrompt(p: PromptInput): string {
@@ -125,6 +127,7 @@ export function buildSystemPrompt(p: PromptInput): string {
   lines.push(`- Current topic: ${topic.title}.${topic.grammar ? ` Grammar this topic may need: ${topic.grammar}.` : ''}`);
   lines.push(`- Lesson plan: ${p.plan.parts.map((x) => `${x.label} ${x.minutes} min`).join(', ')}.`);
   if (p.plan.kind === 'consolidation') lines.push('- This is a consolidation lesson: no new material.');
+  if (p.redoOf) lines.push(`- David chose to redo lesson ${p.redoOf}: practise the same words again (listed below as review items). No new material.`);
 
   lines.push('', 'DATA FROM THE APP (the only source of truth about past lessons)');
   if (!p.ctx.hasHistory) {
@@ -168,7 +171,7 @@ export const appMsg = {
     return `[APP] Time for this part is up. After the current exchange, move on to: ${p.label}. ${partDescription(p, plan)}`;
   },
   jumpPart(p: Part, plan: LessonPlan): string {
-    return `[APP] David asked to move on. Move on now to: ${p.label}. ${partDescription(p, plan)}`;
+    return `[APP] David chose to go to another part. Switch now to: ${p.label}. ${partDescription(p, plan)}`;
   },
   oneMinuteLeft(): string {
     return '[APP] About one minute of lesson time is left. Bring the wrap-up to a close.';

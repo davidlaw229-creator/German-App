@@ -69,6 +69,23 @@ describe('saving data', () => {
     expect(prompt).not.toContain('There is no history');
   });
 
+  it('redoing a past lesson reviews exactly that lesson\'s words', async () => {
+    const m1 = new LessonMemory(lesson('L1', 1));
+    await db.putLesson(m1.lesson);
+    await m1.addItem({ german: 'Hallo', english: 'hello' });
+    await m1.addItem({ german: 'Danke', english: 'thanks' });
+    const m2 = new LessonMemory(lesson('L2', 2));
+    await db.putLesson(m2.lesson);
+    await m2.addItem({ german: 'Kaffee', english: 'coffee', article: 'der' });
+    const { buildContext: bc, lessonItemIds } = await import('../src/lesson/memory');
+    const ctx = await bc(new Date(), lessonItemIds(m1.lesson));
+    expect(ctx.due.map((i) => i.german).sort()).toEqual(['Danke', 'Hallo']);
+    const prompt = buildSystemPrompt({ plan: buildPlan(3, 0, false, true), lessonNumber: 3, topicId: 1, ctx, redoOf: 1 });
+    expect(prompt).toContain('redo lesson 1');
+    expect(prompt).not.toContain('- der Kaffee =');
+    expect(prompt).toContain('- Hallo = hello');
+  });
+
   it('with no history the prompt says so', async () => {
     const ctx = await buildContext();
     expect(ctx.hasHistory).toBe(false);

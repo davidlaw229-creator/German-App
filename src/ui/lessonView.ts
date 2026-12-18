@@ -4,14 +4,29 @@ import { db, type TranscriptLine } from '../data/db';
 import { getApiKey } from '../data/settings';
 import { LessonController, type Snapshot } from '../lesson/controller';
 import { formatClock } from '../lesson/plan';
+import { TOPICS } from '../lesson/topics';
 import { h } from './dom';
 import { backupNow } from './settingsView';
 
 let controller: LessonController | null = null;
+let pendingRedo: { id: string; number: number } | null = null;
+
+/** Called from Progress → History: the next Start redoes that lesson. */
+export function setPendingRedo(r: { id: string; number: number } | null): void {
+  pendingRedo = r;
+}
 let ui: ReturnType<typeof buildUI> | null = null;
 
 function buildUI() {
-  const part = h('div', { class: 'part' }, 'Ready');
+  const partText = h('span', {}, 'Ready');
+  const partSelect = h('select', { class: 'part-select', 'aria-label': 'Go to part' }) as HTMLSelectElement;
+  const part = h('div', { class: 'part' }, partText, partSelect);
+  partSelect.addEventListener('change', () => {
+    const i = Number(partSelect.value);
+    if (!Number.isNaN(i)) controller?.goToPart(i);
+  });
+  const topicSelect = h('select', { 'aria-label': 'Topic' }) as HTMLSelectElement;
+  const topicRow = h('div', { class: 'row' }, topicSelect);
   const clock = h('div', { class: 'clock' }, '30:00');
   const sub = h('div', { class: 'sub' }, h('span', {}, ''), h('span', {}, ''));
   const level = h('div', { class: 'level' }, h('div'));
@@ -33,8 +48,8 @@ function buildUI() {
   const big = h('button', { class: 'big go' }, 'Start');
   const resumeBtn = h('button', { class: 'big go', style: 'display:none' }, 'Resume');
   const banners = h('div', { class: 'stack' });
-  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), sub, level, phrase, transcript, msg, controls, h('div', { class: 'row' }, shortChip), resumeBtn, big);
-  return { root, part, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners };
+  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), sub, level, phrase, transcript, msg, controls, topicRow, h('div', { class: 'row' }, shortChip), resumeBtn, big);
+  return { root, part, partText, partSelect, topicSelect, topicRow, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners };
 }
 
 export async function lessonView(): Promise<HTMLElement> {
@@ -50,10 +65,18 @@ export async function lessonView(): Promise<HTMLElement> {
       },
       micLevel: (l) => ((u.level.firstChild as HTMLElement).style.width = `${Math.min(100, l * 220)}%`),
     });
+    let lastTap = 0;
     u.big.addEventListener('click', () => {
+      if (Date.now() - lastTap < 1000) return;
+      lastTap = Date.now();
       const st = controller!.currentState;
       if (st === 'live' || st === 'reconnecting' || st === 'connecting' || st === 'ending' || st === 'paused') void controller!.end();
-      else void controller!.start(u.shortBox.checked);
+      else {
+        const topic = u.topicSelect.value === '' ? undefined : Number(u.topicSelect.value);
+        const redo = pendingRedo;
+        pendingRedo = null;
+        void controller!.start(u.shortBox.checked, { topic, redoOf: redo?.id });
+      }
     });
     u.resumeBtn.addEventListener('click', () => void controller!.resume());
   }
@@ -94,7 +117,23 @@ async function refreshIdleExtras(): Promise<void> {
     u.banners.append(b);
   }
   const nextNo = meta.lessonCount + 1;
-  u.part.textContent = `Lesson ${nextNo}`;
+  u.partText.textContent = `Lesson ${nextNo}`;
+  u.partSelect.style.display = 'none';
+  if (pendingRedo) {
+    const r = pendingRedo;
+    u.topicRow.style.display = 'none';
+    u.banners.append(
+      h('div', { class: 'banner' }, `Redo of lesson ${r.number}: tap Start to practise the same words again.`, h('button', { onclick: () => { pendingRedo = null; void refreshIdleExtras(); } }, 'Cancel redo')),
+    );
+  } else {
+    u.topicRow.style.display = '';
+    const keep = u.topicSelect.value;
+    u.topicSelect.replaceChildren(
+      h('option', { value: '' }, `Topic: next up (${meta.currentTopic}. ${short(TOPICS[meta.currentTopic - 1].title)})`),
+      ...TOPICS.map((t) => h('option', { value: String(t.id) }, `Topic ${t.id}: ${short(t.title)}${meta.topicsMastered.includes(t.id) ? ' ✓' : ''}`)),
+    );
+    u.topicSelect.value = keep;
+  }
 }
 
 function render(s: Snapshot): void {
@@ -106,12 +145,24 @@ function render(s: Snapshot): void {
   u.resumeBtn.style.display = s.state === 'paused' ? '' : u.resumeBtn.style.display;
   if (busy) u.resumeBtn.style.display = 'none';
   u.shortChip.style.display = busy || s.state === 'paused' ? 'none' : '';
+  if (busy || s.state === 'paused') {
+    u.topicRow.style.display = 'none';
+    u.banners.replaceChildren();
+  }
+  // Part picker: tap the part name to jump to any part.
+  const parts = controller?.parts ?? [];
+  u.partSelect.style.display = s.state === 'live' && parts.length ? '' : 'none';
+  const sig = parts.map((p) => `${p.label}${p.current ? '*' : ''}`).join('|');
+  if (u.partSelect.dataset.sig !== sig) {
+    u.partSelect.dataset.sig = sig;
+    u.partSelect.replaceChildren(...parts.map((p, i) => h('option', { value: String(i), selected: p.current }, `${p.current ? '▸ ' : ''}${p.label}`)));
+  }
   u.controls.querySelectorAll('button').forEach((b) => {
     const restart = (b as HTMLElement).dataset.action === 'restart';
     (b as HTMLButtonElement).disabled = restart ? !(running || s.state === 'paused' || s.state === 'connecting') : s.state !== 'live';
   });
   u.controls.querySelector('[data-action="slower"]')?.classList.toggle('on', s.slower);
-  if (s.partLabel) u.part.textContent = s.partLabel;
+  if (s.partLabel) u.partText.textContent = s.state === 'live' ? `${s.partLabel} ▾` : s.partLabel;
   if (busy || s.state === 'paused') {
     u.clock.textContent = formatClock(s.partRemainingMs);
     const dot = h('span', { class: `dot ${s.state === 'live' ? '' : 'wait'}` });
@@ -140,4 +191,8 @@ function renderTranscript(lines: TranscriptLine[]): void {
     if (el.textContent !== lines[i].text) el.textContent = lines[i].text;
   }
   if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+function short(t: string): string {
+  return t.length > 34 ? `${t.slice(0, 32)}…` : t;
 }

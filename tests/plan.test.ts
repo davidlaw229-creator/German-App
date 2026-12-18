@@ -89,3 +89,25 @@ describe('lesson clock (app-controlled)', () => {
     expect(c.tick(7 * MIN + 1)).toEqual([{ type: 'finished' }]); // 2 + 5 min
   });
 });
+
+describe('choosing lessons and parts', () => {
+  it('redo lessons have no new material and fit the length', () => {
+    const full = buildPlan(9, 0, false, true);
+    expect(full.kind).toBe('redo');
+    expect(full.parts.map((p) => p.id)).toEqual(['review', 'roleplay', 'wrapup']);
+    expect(full.totalMs).toBe(30 * MIN);
+    expect(buildPlan(9, 0, true, true).totalMs).toBe(10 * MIN);
+  });
+  it('can jump to any part, forward or back; the part gets its full time', () => {
+    const c = new LessonClock(buildPlan(2, 2, false));
+    c.start(0);
+    c.tick(2 * MIN);
+    expect(c.goTo(2)).toMatchObject({ index: 2 });
+    expect(c.currentPart?.id).toBe('roleplay');
+    expect(c.remaining().part).toBe(10 * MIN);
+    expect(c.goTo(0)).toMatchObject({ index: 0 });
+    expect(c.remaining().part).toBe(7 * MIN);
+    expect(c.goTo(0)).toBeNull();
+    expect(c.goTo(9)).toBeNull();
+  });
+});

@@ -17,6 +17,6 @@ export const COMPRESSION_TRIGGER_TOKENS = 25600;
 export const COMPRESSION_TARGET_TOKENS = 12800;
 
 export const DEFAULT_SILENCE_MS = 800;
-export const MAX_RECONNECT_ATTEMPTS = 3;
+export const MAX_RECONNECT_ATTEMPTS = 5;
 export const BACKUP_REMINDER_DAYS = 7;
 export const STUDENT_NAME = 'David';
