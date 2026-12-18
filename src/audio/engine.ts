@@ -36,7 +36,15 @@ export class AudioEngine {
       this.out = this.ctx.createGain();
       this.out.connect(this.ctx.destination);
     }
-    await this.ctx.resume();
+    this.stopMic();
+    await Promise.race([this.ctx.resume(), new Promise((r) => setTimeout(r, 1500))]);
+    if (this.ctx.state !== 'running') {
+      // iOS can leave the context "interrupted" after a call: start again with a new one.
+      const old = this.ctx;
+      this.ctx = null;
+      void old.close().catch(() => {});
+      return this.start(deviceId);
+    }
     await this.openMic(deviceId);
   }
 

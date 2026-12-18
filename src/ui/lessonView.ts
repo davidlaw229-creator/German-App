@@ -21,7 +21,12 @@ function buildUI() {
   const transcript = h('div', { class: 'transcript', 'aria-live': 'polite' });
   const btn = (label: string, action: Parameters<LessonController['button']>[0]) =>
     h('button', { 'data-action': action, onclick: () => controller?.button(action) }, label);
-  const controls = h('div', { class: 'controls' }, btn('Slower', 'slower'), btn('Again', 'again'), btn('In English', 'english'), btn('Next', 'next'), btn('Wrap up', 'wrap_up'), h('span'));
+  const controls = h('div', { class: 'controls' }, btn('Slower', 'slower'), btn('Again', 'again'), btn('In English', 'english'), btn('Next', 'next'), btn('Wrap up', 'wrap_up'), h('button', {
+      'data-action': 'restart',
+      onclick: () => {
+        if (confirm('End this lesson (it is saved) and start a new one?')) void controller?.restart();
+      },
+    }, 'Restart'));
   const shortBox = h('input', { type: 'checkbox', id: 'short' }) as HTMLInputElement;
   const shortChip = h('label', { class: 'chip', for: 'short' }, shortBox, 'Short lesson (10 min)');
   const msg = h('div', { class: 'msg' });
@@ -101,7 +106,10 @@ function render(s: Snapshot): void {
   u.resumeBtn.style.display = s.state === 'paused' ? '' : u.resumeBtn.style.display;
   if (busy) u.resumeBtn.style.display = 'none';
   u.shortChip.style.display = busy || s.state === 'paused' ? 'none' : '';
-  u.controls.querySelectorAll('button').forEach((b) => ((b as HTMLButtonElement).disabled = s.state !== 'live'));
+  u.controls.querySelectorAll('button').forEach((b) => {
+    const restart = (b as HTMLElement).dataset.action === 'restart';
+    (b as HTMLButtonElement).disabled = restart ? !(running || s.state === 'paused' || s.state === 'connecting') : s.state !== 'live';
+  });
   u.controls.querySelector('[data-action="slower"]')?.classList.toggle('on', s.slower);
   if (s.partLabel) u.part.textContent = s.partLabel;
   if (busy || s.state === 'paused') {

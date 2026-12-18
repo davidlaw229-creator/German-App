@@ -147,6 +147,23 @@ const p2 = s4.sent[0].setup.systemInstruction.parts[0].text;
 p2.includes('Items due for review:\n- Guten Tag = Good day') ? ok('missed item due in next lesson') : fail('missed item not in review');
 const start2 = s4.sent.find((m) => m.realtimeInput?.text)?.realtimeInput.text ?? '';
 start2.includes('starts now with: Review') ? ok('lesson 2 starts with review') : fail(start2);
+
+// Restart: ends lesson 2 and starts a new one
+s4.ws.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'x1', name: 'add_item', args: { german: 'Danke', english: 'thanks' } }] } }));
+await page.waitForTimeout(300);
+page.once('dialog', (d) => d.accept());
+const before = sockets.length;
+await page.click('button[data-action=restart]');
+for (let i = 0; i < 50 && !(sockets.length > before && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
+sockets.length > before ? ok('Restart opens a new lesson') : fail('restart did not reconnect');
+(await page.textContent('button.big.stop')) === 'End' ? ok('new lesson running after Restart') : fail('not running after restart');
+const lessonCount = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('german-tutor'); r.onsuccess = () => { const q = r.result.transaction('lessons').objectStore('lessons').getAll(); q.onsuccess = () => res(q.result.length); }; }));
+lessonCount === 3 ? ok('restarted lesson was saved') : fail(`lessons ${lessonCount}`);
+await page.click('button.big.stop');
+await page.waitForTimeout(300);
+await page.click('button.big:has-text("Start")');
+await page.waitForTimeout(800);
+(await page.textContent('button.big.stop')) === 'End' ? ok('Start works again after End') : fail('start after end');
 await page.click('button.big.stop');
 
 // key appears nowhere except localStorage

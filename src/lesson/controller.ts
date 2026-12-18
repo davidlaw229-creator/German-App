@@ -75,6 +75,26 @@ export class LessonController {
   // ---------- starting ----------
 
   async start(short: boolean): Promise<void> {
+    try {
+      await this.startInner(short);
+    } catch (e) {
+      // Never leave the screen stuck on "Connecting…".
+      this.live?.close();
+      this.live = null;
+      this.audio.stopMic();
+      this.fail(`Could not start: ${(e as Error).message}`);
+    }
+  }
+
+  /** End the current lesson (it is saved) and start a new one of the same length. */
+  async restart(): Promise<void> {
+    const short = this.plan?.short ?? false;
+    void this.audio.ctx?.resume(); // while still inside the tap, for iOS
+    await this.end();
+    await this.start(short);
+  }
+
+  private async startInner(short: boolean): Promise<void> {
     if (!getApiKey()) {
       this.fail('Add your Gemini API key in Settings first.');
       return;
@@ -286,7 +306,15 @@ export class LessonController {
   async end(): Promise<void> {
     clearTimeout(this.endingTimer);
     clearInterval(this.timer);
-    if (!this.lesson || !this.clock) return;
+    if (!this.lesson || !this.clock) {
+      // Nothing running (e.g. stuck while connecting): reset fully so Start works again.
+      this.live?.close();
+      this.live = null;
+      await this.audio.close();
+      this.releaseWakeLock();
+      this.setState('idle', '');
+      return;
+    }
     this.clock.pause(performance.now());
     this.live?.close();
     this.live = null;

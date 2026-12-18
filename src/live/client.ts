@@ -158,12 +158,22 @@ export class LiveSession {
       const ws = this.wsFactory(url);
       ws.binaryType = 'arraybuffer';
       let setupDone = false;
+      const timeout = setTimeout(() => {
+        if (setupDone) return;
+        try {
+          ws.close();
+        } catch {
+          /* ignore */
+        }
+        reject(new LiveError('Google did not answer in time. Check your connection and tap Start again.', 'network'));
+      }, 15_000);
       ws.onopen = () => ws.send(JSON.stringify(buildSetup({ ...this.opts, resumeHandle: handle })));
       ws.onmessage = (ev) => {
         const msg = parseMessage(ev.data);
         if (!msg) return;
         if (msg.setupComplete && !setupDone) {
           setupDone = true;
+          clearTimeout(timeout);
           if (!this.switching) this.ws = ws;
           this.ready = true;
           this.reconnectAttempts = 0;
@@ -178,6 +188,7 @@ export class LiveSession {
       };
       ws.onclose = (ev) => {
         if (!setupDone) {
+          clearTimeout(timeout);
           reject(closeError(ev));
           return;
         }
