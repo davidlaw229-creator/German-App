@@ -27,7 +27,6 @@ export interface Snapshot {
   partRemainingMs: number;
   lessonRemainingMs: number;
   message: string;
-  short: boolean;
   slower: boolean;
 }
 
@@ -106,9 +105,9 @@ export class LessonController {
 
   // ---------- starting ----------
 
-  async start(short: boolean, choice: StartChoice = {}): Promise<void> {
+  async start(choice: StartChoice = {}): Promise<void> {
     try {
-      await this.startInner(short, choice);
+      await this.startInner(choice);
     } catch (e) {
       // Never leave the screen stuck on "Connecting…".
       this.live?.close();
@@ -118,16 +117,15 @@ export class LessonController {
     }
   }
 
-  /** End the current lesson (it is saved) and start a new one of the same length. */
+  /** End the current lesson (it is saved) and start a new one. */
   async restart(): Promise<void> {
-    const short = this.plan?.short ?? false;
     const choice: StartChoice = { unit: this.lesson?.unit };
     void this.audio.ctx?.resume(); // while still inside the tap, for iOS
     await this.end();
-    await this.start(short, choice);
+    await this.start(choice);
   }
 
-  private async startInner(short: boolean, choice: StartChoice): Promise<void> {
+  private async startInner(choice: StartChoice): Promise<void> {
     if (!getApiKey()) {
       this.fail('Add your Gemini API key in Settings first.');
       return;
@@ -143,14 +141,13 @@ export class LessonController {
     const meta = await db.getMeta();
     const unit = unitByNumber(choice.unit ?? currentUnit(meta));
     const number = meta.lessonCount + 1;
-    const fullNumber = short ? null : meta.fullLessonCount + 1;
-    this.plan = buildPlan(unit.n, unit.n, short);
-    await db.putMeta({ ...meta, lessonCount: number, fullLessonCount: fullNumber ?? meta.fullLessonCount });
+    this.plan = buildPlan(unit.n, unit.n, true); // every lesson is 10 minutes
+    await db.putMeta({ ...meta, lessonCount: number });
     this.lesson = {
       id: crypto.randomUUID(),
       number,
-      fullNumber,
-      short,
+      fullNumber: null,
+      short: true,
       kind: this.plan.kind,
       topic: unit.topic,
       unit: unit.n,
@@ -414,9 +411,9 @@ export class LessonController {
       });
     } else {
       await db.putLesson(lesson);
-      // A full lesson that reached its wrap-up is done. A short one only counts if the role-play needed no help.
+      // A lesson that reached its wrap-up is done.
       const practised = lesson.results.length > 0 || lesson.itemsAdded.length > 0;
-      if (lesson.unit && !lesson.short && practised && lesson.partsReached.includes('wrapup')) {
+      if (lesson.unit && practised && lesson.partsReached.includes('wrapup')) {
         await db.putMeta(finishUnit(await db.getMeta(), lesson.unit));
       }
     }
@@ -655,7 +652,6 @@ export class LessonController {
       partRemainingMs: rem.part,
       lessonRemainingMs: rem.lesson,
       message: this.message,
-      short: this.plan?.short ?? false,
       slower: this.slower,
     });
   }

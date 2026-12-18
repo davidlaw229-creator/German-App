@@ -33,7 +33,8 @@ const part = (id: PartId, minutes: number): Part => ({ id, label: LABEL[id], min
 /**
  * @param lessonNumber course lesson number.
  * @param fullLessonNumber the number that decides the every-seventh review (the same course number).
- * @param short 10-minute lesson.
+ * @param short 10-minute lesson. Every new lesson is one; the 30-minute plans remain only so
+ *   that a lesson paused in an older version can still be resumed.
  */
 export function buildPlan(lessonNumber: number, fullLessonNumber: number, short: boolean, redo = false): LessonPlan {
   if (redo) {
@@ -46,13 +47,12 @@ export function buildPlan(lessonNumber: number, fullLessonNumber: number, short:
   let kind: LessonKind = 'normal';
 
   if (short) {
-    // A short lesson must still teach the lesson's words before using them in a role-play.
-    // Lesson 1 has nothing to review; review lessons have nothing new.
-    parts = first
-      ? [part('new', 4), part('roleplay', 6)]
-      : fullLessonNumber % 7 === 0
-        ? [part('review', 4), part('roleplay', 6)]
-        : [part('review', 2), part('new', 4), part('roleplay', 4)];
+    // The standard lesson: 10 minutes. Words are taught before the role-play uses them.
+    if (first) parts = [part('new', 5), part('roleplay', 4), part('wrapup', 1)];
+    else if (fullLessonNumber % 7 === 0) {
+      kind = 'consolidation';
+      parts = [part('review', 3), part('conversation', 5), part('wrapup', 2)];
+    } else parts = [part('review', 2), part('new', 4), part('roleplay', 3), part('wrapup', 1)];
   } else if (!first && fullLessonNumber % 7 === 0) {
     // Every seventh full lesson: no new material; longer conversation, then an honest assessment.
     kind = 'consolidation';

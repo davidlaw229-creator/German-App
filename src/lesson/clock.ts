@@ -58,7 +58,8 @@ export class LessonClock {
       this.partStartedAtMs = this.elapsedMs - pos.partElapsedMs;
       ev.push({ type: 'part', part: this.plan.parts[pos.partIndex], index: pos.partIndex, reason: 'time' });
     }
-    if (!this.warned && pos.lessonRemainingMs <= 60_000) {
+    // A one-minute wrap-up needs no extra warning: moving into it is the warning.
+    if (!this.warned && pos.lessonRemainingMs <= 60_000 && this.plan.parts[this.partIndex].minutes > 1) {
       this.warned = true;
       ev.push({ type: 'oneMinute' });
     }

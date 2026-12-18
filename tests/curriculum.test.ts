@@ -19,7 +19,8 @@ describe('course', () => {
     expect(UNITS).toHaveLength(42);
     for (const u of UNITS) {
       expect(u.review).toBe(u.n % 7 === 0);
-      expect(buildPlan(u.n, u.n, false).parts.some((p) => p.id === 'new')).toBe(!u.review);
+      expect(buildPlan(u.n, u.n, true).totalMs).toBe(10 * 60_000);
+      expect(buildPlan(u.n, u.n, true).parts.some((p) => p.id === 'new')).toBe(!u.review);
       if (!u.review) expect(u.words.length).toBeGreaterThanOrEqual(6);
     }
   });

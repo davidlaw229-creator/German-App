@@ -194,7 +194,8 @@ export async function buildContext(now = new Date(), focusIds?: Set<string>, uni
   const inCourse = (german: string) => !unit || knownKeys.has(normalizeGerman(german));
   const items = saved.filter((i) => inCourse(i.german));
   const lessons = (await db.allLessons()).filter((l) => l.results.length || l.itemsAdded.length || l.summary);
-  let { due, extra } = selectForReview(items, now);
+  // About 2 minutes of review in a 10-minute lesson; review lessons have more time.
+  let { due, extra } = unit && !unit.review ? selectForReview(items, now, 4, 5) : selectForReview(items, now);
   if (focusIds) {
     due = items
       .filter((i) => focusIds.has(i.id))

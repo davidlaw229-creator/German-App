@@ -35,7 +35,7 @@ export async function progressView(): Promise<HTMLElement> {
         h('button', { onclick: () => open(u.n) }, `Open lesson ${u.n}`),
       ),
     ),
-    h('p', { class: 'small' }, 'A lesson is done when a full lesson reaches its wrap-up, or the role-play goes without help. To move on yourself:'),
+    h('p', { class: 'small' }, 'A lesson is done when it reaches its wrap-up, or the role-play goes without help. To move on yourself:'),
     h('button', {
       onclick: async () => {
         if (!confirm(`Mark lesson ${next} as done and move on?`)) return;
@@ -72,7 +72,7 @@ export async function progressView(): Promise<HTMLElement> {
             h(
               'details',
               {},
-              h('summary', {}, `${l.unit ? `Lesson ${l.unit}` : `Earlier lesson #${l.number}`} · ${new Date(l.startedAt).toLocaleDateString()}${l.short ? ' · short' : ''}${l.kind === 'consolidation' ? ' · progress check' : ''}${l.redoOf ? ` · redo of #${l.redoOf.number}` : ''} — ✓${l.results.filter((r) => r.correct).length} ✗${l.results.filter((r) => !r.correct).length}`),
+              h('summary', {}, `${l.unit ? `Lesson ${l.unit}` : `Earlier lesson #${l.number}`} · ${new Date(l.startedAt).toLocaleDateString()}${l.kind === 'consolidation' ? ' · progress check' : ''}${l.redoOf ? ` · redo of #${l.redoOf.number}` : ''} — ✓${l.results.filter((r) => r.correct).length} ✗${l.results.filter((r) => !r.correct).length}`),
               l.summary ? h('p', {}, l.summary) : null,
               l.mainMistake ? h('p', {}, `Main mistake: ${l.mainMistake}`) : null,
               l.practiceSentence ? h('p', {}, `Say aloud: ${l.practiceSentence}`) : null,

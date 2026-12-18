@@ -39,6 +39,7 @@ await page.routeWebSocket(/generativelanguage\.googleapis\.com/, (ws) => {
 
 await page.goto(base);
 await page.screenshot({ path: 'e2e/01-first-run.png' });
+(await page.textContent('.clock')) === '10:00' && !(await page.textContent('#app')).includes('Short lesson') ? ok('every lesson is 10 minutes, no length choice') : fail('lesson length');
 
 // Settings: save key
 await page.click('text=Settings');
@@ -107,8 +108,8 @@ await page.waitForTimeout(500);
 s2?.sent.some((m) => m.realtimeInput?.audio) ? ok('audio continues on new connection') : fail('audio not on new socket');
 (await page.textContent('button.big.stop')) === 'End' ? ok('lesson still running after reconnection') : fail('lesson stopped');
 
-// time: role-play 10 min -> wrap-up message
-await page.clock.runFor(10 * 60_000 + 2000);
+// time: role-play 4 min -> wrap-up message
+await page.clock.runFor(4 * 60_000 + 2000);
 await page.waitForTimeout(300);
 const moved = s2.sent.some((m) => m.realtimeInput?.text?.includes('move on to: Wrap-up'));
 moved ? ok('app tells model to move on when time is up') : fail('no time-up message');

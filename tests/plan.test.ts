@@ -10,14 +10,14 @@ describe('lesson plan', () => {
     expect(ids(2, 2, false)).toEqual(['review:7', 'new:8', 'roleplay:10', 'wrapup:5']);
     expect(buildPlan(2, 2, false).totalMs).toBe(30 * MIN);
   });
-  it('short lesson: review 2, new 4, role-play 4 = 10 min; review lessons have no new part', () => {
-    expect(ids(5, 3, true)).toEqual(['review:2', 'new:4', 'roleplay:4']);
-    expect(ids(7, 7, true)).toEqual(['review:4', 'roleplay:6']);
+  it('standard lesson: review 2, new 4, role-play 3, wrap-up 1 = 10 min; review lessons have no new part', () => {
+    expect(ids(5, 3, true)).toEqual(['review:2', 'new:4', 'roleplay:3', 'wrapup:1']);
+    expect(ids(7, 7, true)).toEqual(['review:3', 'conversation:5', 'wrapup:2']);
     expect(buildPlan(5, 3, true).totalMs).toBe(10 * MIN);
   });
   it('lesson 1 skips review and gives its time to new material', () => {
     expect(ids(1, 1, false)).toEqual(['new:15', 'roleplay:10', 'wrapup:5']);
-    expect(ids(1, 0, true)).toEqual(['new:4', 'roleplay:6']);
+    expect(ids(1, 1, true)).toEqual(['new:5', 'roleplay:4', 'wrapup:1']);
     expect(buildPlan(1, 1, false).totalMs).toBe(30 * MIN);
   });
   it('every seventh full lesson has no new material', () => {
@@ -28,7 +28,7 @@ describe('lesson plan', () => {
       expect(p.totalMs).toBe(30 * MIN);
     }
     expect(buildPlan(8, 6, false).kind).toBe('normal');
-    expect(buildPlan(7, 7, true).kind).toBe('normal'); // short lessons never consolidate
+    expect(buildPlan(7, 7, true).kind).toBe('consolidation');
   });
   it('position moves through parts by elapsed time', () => {
     const p = buildPlan(2, 2, false);

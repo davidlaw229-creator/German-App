@@ -1,6 +1,6 @@
 # Deutsch Tutor
 
-A 30-minute spoken German lesson every day, on your phone. Speak English, German or both — there is no language switch. Powered by the Gemini Live API (`gemini-3.8-live`, set in `src/config.ts`).
+A 10-minute spoken German lesson every day, on your phone. Speak English, German or both — there is no language switch. Powered by the Gemini Live API (`gemini-3.8-live`, set in `src/config.ts`).
 
 **App:** https://davidlaw229-creator.github.io/German-App/
 
@@ -15,7 +15,7 @@ A 30-minute spoken German lesson every day, on your phone. Speak English, German
 
 ## Using it
 
-- **Start / End**, a countdown and the current part. Tick *Short lesson* for 10 minutes.
+- **Start / End**, a countdown and the current part.
 - **Slower, Again, In English, Next, Wrap up**: tap them or just say them. **Restart** saves the lesson and starts a new one.
 - **42 fixed lessons.** Tap **Lesson N** at the top left to pick one (default: the next one). Each lesson has a set word list, and the app refuses to save or show words outside it. Every seventh lesson is review only. During a lesson, tap the **part name** to jump to any part.
 - **Progress** lists every lesson with its words; open one to see them or repeat it.
@@ -29,7 +29,7 @@ A 30-minute spoken German lesson every day, on your phone. Speak English, German
 
 - Static TypeScript app, no server, no runtime dependencies, no analytics. A Content-Security-Policy only allows connections to Google.
 - Your key is used only in a request header to mint a short-lived, single-use token; the voice WebSocket uses the token, so the key never appears in a URL.
-- The app owns the clock (Review 7 / New 8 / Role-play 10 / Wrap-up 5; short: 2 / 4 / 4; lesson 1 skips review; every 7th lesson is a progress check) and the memory (IndexedDB, spaced repetition; a miss returns next lesson).
+- The app owns the clock (10 minutes: Review 2 / New 4 / Role-play 3 / Wrap-up 1; lesson 1 skips review; every 7th lesson is a progress check) and the memory (IndexedDB, spaced repetition; a miss returns next lesson).
 - Long lessons survive the ~10-minute connection limit with session resumption and context compression; if resuming fails, a fresh session starts from the saved lesson state.
 
 ## Changing the lessons

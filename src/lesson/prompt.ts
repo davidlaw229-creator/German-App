@@ -127,7 +127,9 @@ export function partDescription(p: Part, plan: LessonPlan, unit?: Unit): string 
     case 'wrapup':
       return plan.kind === 'consolidation'
         ? 'Wrap-up for a progress check: say plainly what is solid, what is weak, and what to repeat, based on the data below and today. Then call save_assessment and save_summary.'
-        : 'Wrap-up: test today\'s phrases without hints, name the most important mistake, give one sentence to say aloud later today, and call save_summary.';
+        : p.minutes <= 1
+          ? 'One-minute wrap-up: name his most important mistake, give one sentence to say aloud later today, and call save_summary. No testing.'
+          : 'Wrap-up: test today\'s phrases without hints, name the most important mistake, give one sentence to say aloud later today, and call save_summary.';
   }
 }
 
@@ -147,7 +149,7 @@ export interface PromptInput {
 export function buildSystemPrompt(p: PromptInput): string {
   const topic = topicById(p.topicId);
   const lines: string[] = [TUTOR_INSTRUCTIONS, '', APP_RULES, '', 'TODAY'];
-  lines.push(`- Lesson number ${p.lessonNumber}${p.plan.short ? ' (short 10-minute lesson)' : ''}.`);
+  lines.push(`- Lesson number ${p.lessonNumber}${p.plan.short ? ' (10 minutes: keep a brisk pace)' : ''}.`);
   lines.push(`- Current topic: ${topic.title}.${p.unit ? (p.unit.grammar ? ` Grammar point for this lesson: ${p.unit.grammar}.` : ' No grammar point today.') : topic.grammar ? ` Grammar this topic may need: ${topic.grammar}.` : ''}`);
   lines.push(`- Lesson plan: ${p.plan.parts.map((x) => `${x.label} ${x.minutes} min`).join(', ')}.`);
   if (p.unit) lines.push(`- This lesson is: ${p.unit.title}.`);

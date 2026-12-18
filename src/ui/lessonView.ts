@@ -32,7 +32,7 @@ function buildUI() {
     const i = Number(partSelect.value);
     if (!Number.isNaN(i)) controller?.goToPart(i);
   });
-  const clock = h('div', { class: 'clock' }, '30:00');
+  const clock = h('div', { class: 'clock' }, '10:00');
   const sub = h('div', { class: 'sub' }, h('span', {}, ''), h('span', {}, ''));
   const level = h('div', { class: 'level' }, h('div'));
   const de = h('div', { class: 'de' }, 'Guten Tag!');
@@ -47,8 +47,6 @@ function buildUI() {
         if (confirm('End this lesson (it is saved) and start a new one?')) void controller?.restart();
       },
     }, 'Restart'));
-  const shortBox = h('input', { type: 'checkbox', id: 'short' }) as HTMLInputElement;
-  const shortChip = h('label', { class: 'chip', for: 'short' }, shortBox, 'Short lesson (10 min)');
   const msg = h('div', { class: 'msg' });
   const big = h('button', { class: 'big go' }, 'Start');
   // Hold-to-talk (Settings): the tutor hears David only while this is held.
@@ -74,8 +72,8 @@ function buildUI() {
   const talkMode = h('div', { class: 'talkmode', role: 'group', 'aria-label': 'How I talk' }, modeBtn('handsfree', '🎙 Hands-free'), modeBtn('hold', '✋ Hold to talk'));
   const resumeBtn = h('button', { class: 'big go', style: 'display:none' }, 'Resume');
   const banners = h('div', { class: 'stack' });
-  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), sub, level, phrase, transcript, msg, controls, talkMode, h('div', { class: 'row' }, shortChip), resumeBtn, talkBtn, big, h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
-  return { root, part, partText, partSelect, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners, talkBtn, talkMode };
+  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), sub, level, phrase, transcript, msg, controls, talkMode, resumeBtn, talkBtn, big, h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
+  return { root, part, partText, partSelect, clock, sub, level, de, en, transcript, controls, msg, big, resumeBtn, banners, talkBtn, talkMode };
 }
 
 export async function lessonView(): Promise<HTMLElement> {
@@ -98,7 +96,7 @@ export async function lessonView(): Promise<HTMLElement> {
       const st = controller!.currentState;
       if (st === 'live' || st === 'reconnecting' || st === 'connecting' || st === 'ending' || st === 'paused') void controller!.end();
       else {
-        void controller!.start(u.shortBox.checked, { unit: Number(u.partSelect.value) || undefined });
+        void controller!.start({ unit: Number(u.partSelect.value) || undefined });
       }
     });
     u.resumeBtn.addEventListener('click', () => void controller!.resume());
@@ -141,6 +139,7 @@ async function refreshIdleExtras(): Promise<void> {
   }
   u.controls.style.display = 'none'; // lesson buttons appear once a lesson starts
   syncTalkMode(false);
+  u.clock.textContent = '10:00';
   // Lesson picker: every lesson, by number only. The next one is chosen unless David picked another.
   const next = currentUnit(meta);
   const showingLessons = u.partSelect.dataset.sig === 'lessons';
@@ -163,7 +162,6 @@ function render(s: Snapshot): void {
   u.big.className = `big ${busy || s.state === 'paused' ? 'stop' : 'go'}`;
   u.resumeBtn.style.display = s.state === 'paused' ? '' : u.resumeBtn.style.display;
   if (busy) u.resumeBtn.style.display = 'none';
-  u.shortChip.style.display = busy || s.state === 'paused' ? 'none' : '';
   if (busy || s.state === 'paused') {
     u.controls.style.display = '';
     u.banners.replaceChildren();
