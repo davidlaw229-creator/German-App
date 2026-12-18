@@ -235,6 +235,33 @@ sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text.includes('redo less
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 
+// Hold-to-talk mode
+await page.waitForTimeout(1200);
+await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('gt.settings') ?? '{}'); localStorage.setItem('gt.settings', JSON.stringify({ ...s, talkMode: 'hold' })); });
+await page.selectOption('.part > select', '');
+n0 = sockets.length;
+await page.click('button.big:has-text("Start")');
+for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
+const hs = sockets.at(-1);
+hs.sent[0].setup.realtimeInputConfig.automaticActivityDetection.disabled === true ? ok('hold mode turns off automatic detection') : fail('hold setup wrong');
+(await page.isVisible('button.big.talk')) ? ok('Talk button shown') : fail('no Talk button');
+await page.waitForTimeout(500);
+const audioBefore = hs.sent.filter((m) => m.realtimeInput?.audio).length;
+audioBefore === 0 ? ok('no microphone sent while not holding') : fail(`${audioBefore} audio chunks sent without holding`);
+const tb = await page.locator('button.big.talk').boundingBox();
+await page.mouse.move(tb.x + tb.width / 2, tb.y + tb.height / 2);
+await page.mouse.down();
+await page.waitForTimeout(600);
+await page.mouse.up();
+await page.waitForTimeout(200);
+const iStart = hs.sent.findIndex((m) => m.realtimeInput?.activityStart);
+const iEnd = hs.sent.findIndex((m) => m.realtimeInput?.activityEnd);
+const between = hs.sent.slice(iStart, iEnd).filter((m) => m.realtimeInput?.audio).length;
+iStart >= 0 && iEnd > iStart && between > 0 ? ok(`holding sends start, ${between} audio chunks, end`) : fail(`hold flow ${iStart} ${iEnd} ${between}`);
+await page.screenshot({ path: 'e2e/07-hold.png' });
+await page.waitForTimeout(1100);
+await page.click('button.big.stop');
+
 // key appears nowhere except localStorage
 const hosts = [...new Set(requests.map((u) => new URL(u).host))];
 hosts.every((h) => h.startsWith('localhost') || h === 'generativelanguage.googleapis.com') ? ok(`only own host + Google contacted (${hosts.join(', ')})`) : fail(`hosts ${hosts}`);

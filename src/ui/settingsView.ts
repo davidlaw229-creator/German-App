@@ -56,6 +56,17 @@ export async function settingsView(): Promise<HTMLElement> {
 
   // ---- audio ----
   const silence = h('input', { type: 'range', min: '400', max: '2500', step: '100', value: String(s.silenceMs) }) as HTMLInputElement;
+  const talkSel = h(
+    'select',
+    { 'aria-label': 'How I talk' },
+    h('option', { value: 'handsfree' }, 'Hands-free'),
+    h('option', { value: 'hold' }, 'Hold a button to talk'),
+  ) as HTMLSelectElement;
+  talkSel.value = s.talkMode;
+  talkSel.addEventListener('change', () => saveSettings({ ...getSettings(), talkMode: talkSel.value as 'handsfree' | 'hold' }));
+  const noiseBox = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  noiseBox.checked = s.ignoreNoise;
+  noiseBox.addEventListener('change', () => saveSettings({ ...getSettings(), ignoreNoise: noiseBox.checked }));
   const silenceLabel = h('span', {}, `${s.silenceMs} ms`);
   silence.addEventListener('input', () => {
     silenceLabel.textContent = `${silence.value} ms`;
@@ -80,6 +91,10 @@ export async function settingsView(): Promise<HTMLElement> {
     h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', {}, 'Pause before my turn ends'), silenceLabel),
     silence,
     h('p', { class: 'small' }, 'Longer = more time to think mid-sentence. Start at 800 ms; raise it if the tutor cuts you off.'),
+    h('span', {}, 'How I talk'),
+    talkSel,
+    h('p', { class: 'small' }, 'Hands-free: the tutor listens all the time. Hold to talk: a big button appears in the lesson; the tutor hears you only while you hold it — best in noisy places.'),
+    h('label', { class: 'row' }, noiseBox, h('span', {}, 'Ignore background noise (coughs, taps, other voices)')),
     h('span', {}, 'Microphone'),
     micSelect,
     h('button', {

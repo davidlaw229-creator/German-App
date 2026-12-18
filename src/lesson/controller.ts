@@ -59,11 +59,17 @@ export class LessonController {
   private lastSave = 0;
   private slower = false;
   private restarting = false;
+  private holdMode = false;
+  private holding = false;
 
   constructor(private ui: LessonUI) {
     document.addEventListener('visibilitychange', () => this.onVisibility());
     window.addEventListener('pagehide', () => void this.saveResume());
-    this.audio.onChunk = (b64) => this.live?.sendAudio(b64);
+    this.audio.onChunk = (b64) => {
+      // Hold-to-talk: send the microphone only while the Talk button is held.
+      if (this.holdMode && !this.holding) return;
+      this.live?.sendAudio(b64);
+    };
     this.audio.onLevel = (l) => this.ui.micLevel(l);
     this.audio.onMicLost = () => {
       if (this.isActive()) void this.pause('The microphone stopped. Tap Resume to continue.');
@@ -72,6 +78,23 @@ export class LessonController {
       // iOS reports 'interrupted' during a phone call.
       if ((s === 'interrupted' || s === 'suspended') && this.isActive()) void this.pause('Interrupted. Tap Resume to continue.');
     };
+  }
+
+  /** Talk button pressed (hold mode): stop the tutor and listen. */
+  talkStart(): void {
+    if (!this.holdMode || this.holding || !this.isActive()) return;
+    this.holding = true;
+    this.audio.stopPlayback();
+    this.live?.activityStart();
+  }
+  /** Talk button released: David's turn is over. */
+  talkEnd(): void {
+    if (!this.holding) return;
+    this.holding = false;
+    this.live?.activityEnd();
+  }
+  get usesHold(): boolean {
+    return this.holdMode;
   }
 
   get currentState(): LessonState {
@@ -212,10 +235,12 @@ export class LessonController {
         : undefined,
     });
     const s = getSettings();
+    this.holdMode = s.talkMode === 'hold';
+    this.holding = false;
     this.live?.close();
     this.live = new LiveSession(
       getApiKey,
-      { systemPrompt, tools: TOOL_DECLARATIONS, silenceMs: s.silenceMs, voiceName: s.voiceName || undefined, resumeHandle: handle },
+      { systemPrompt, tools: TOOL_DECLARATIONS, silenceMs: s.silenceMs, talkMode: s.talkMode, ignoreNoise: s.ignoreNoise, voiceName: s.voiceName || undefined, resumeHandle: handle },
       {
         onAudio: (b) => this.audio.play(b),
         onInterrupted: () => {

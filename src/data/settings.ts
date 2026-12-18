@@ -11,9 +11,11 @@ export interface Settings {
   silenceMs: number;
   micDeviceId: string; // '' = browser default
   voiceName: string; // '' = model default
+  talkMode: 'handsfree' | 'hold'; // hold = only hear me while I hold the Talk button
+  ignoreNoise: boolean; // less sensitive start-of-speech detection
 }
 
-const DEFAULTS: Settings = { silenceMs: DEFAULT_SILENCE_MS, micDeviceId: '', voiceName: '' };
+const DEFAULTS: Settings = { silenceMs: DEFAULT_SILENCE_MS, micDeviceId: '', voiceName: '', talkMode: 'handsfree', ignoreNoise: true };
 
 export function getApiKey(): string {
   return localStorage.getItem(KEY_ENTRY) ?? '';

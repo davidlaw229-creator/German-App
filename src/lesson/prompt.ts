@@ -68,6 +68,10 @@ const APP_RULES = `HOW THIS APP WORKS
   managed the whole scene with no hints or rescue.
 - David is a beginner with an Israeli accent. Interpret what he says generously: guess the
   word he most likely meant from context, say it back ("You mean ...?") and carry on.
+- Background noise reaches you too. If what you heard is only a noise, a cough, a single
+  sound, or words that make no sense here, it is NOT an answer: do not judge it, do not
+  call record_result for it, and do not move on. Either wait, or ask once, briefly,
+  "Sorry, I didn't catch that — say it again?". Only record a result for a real attempt.
 - Never ask him to repeat the same thing more than once. If you still cannot make it out,
   say plainly what you heard, give him the correct version, and move on. Do not keep
   pressing the same point: after two failed tries at one item, give the answer, record

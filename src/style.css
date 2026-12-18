@@ -64,3 +64,5 @@ details summary { cursor: pointer; padding: 6px 0; }
 .topic-line { position: relative; color: var(--accent); font-size: 16px; margin-top: -4px; }
 .topic-line.locked { color: var(--muted); }
 .version { text-align: center; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.big.talk { margin-bottom: 20px; background: #3b5bdb; color: #fff; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.big.talk.on { background: #e8590c; }

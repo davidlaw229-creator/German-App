@@ -55,10 +55,27 @@ function buildUI() {
   const shortChip = h('label', { class: 'chip', for: 'short' }, shortBox, 'Short lesson (10 min)');
   const msg = h('div', { class: 'msg' });
   const big = h('button', { class: 'big go' }, 'Start');
+  // Hold-to-talk (Settings): the tutor hears David only while this is held.
+  const talkBtn = h('button', { class: 'big talk', style: 'display:none' }, 'Hold to talk') as HTMLButtonElement;
+  const press = (e: Event) => {
+    e.preventDefault();
+    controller?.talkStart();
+    talkBtn.classList.add('on');
+    talkBtn.textContent = 'Listening… let go when done';
+  };
+  const release = () => {
+    if (!talkBtn.classList.contains('on')) return;
+    controller?.talkEnd();
+    talkBtn.classList.remove('on');
+    talkBtn.textContent = 'Hold to talk';
+  };
+  talkBtn.addEventListener('pointerdown', press);
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) talkBtn.addEventListener(ev, release);
+  talkBtn.addEventListener('contextmenu', (e) => e.preventDefault());
   const resumeBtn = h('button', { class: 'big go', style: 'display:none' }, 'Resume');
   const banners = h('div', { class: 'stack' });
-  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, h('div', { class: 'row' }, shortChip), resumeBtn, big, h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
-  return { root, part, partText, partSelect, topicSelect, topicRow, topicText, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners };
+  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, h('div', { class: 'row' }, shortChip), resumeBtn, talkBtn, big, h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
+  return { root, part, partText, partSelect, topicSelect, topicRow, topicText, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners, talkBtn };
 }
 
 export async function lessonView(): Promise<HTMLElement> {
@@ -177,6 +194,7 @@ function render(s: Snapshot): void {
     u.controls.style.display = '';
     u.banners.replaceChildren();
   }
+  u.talkBtn.style.display = running && controller?.usesHold ? '' : 'none';
   // Part picker: tap the part name to jump to any part.
   const parts = controller?.parts ?? [];
   u.partSelect.style.display = s.state === 'live' && parts.length ? '' : 'none';

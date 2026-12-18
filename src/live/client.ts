@@ -43,6 +43,10 @@ export interface SessionOptions {
   silenceMs: number;
   voiceName?: string;
   resumeHandle?: string;
+  /** 'hold': the app says when David speaks (Talk button); no automatic voice detection. */
+  talkMode?: 'handsfree' | 'hold';
+  /** Ignore short noises: only clear speech starts David's turn. */
+  ignoreNoise?: boolean;
 }
 
 export class LiveError extends Error {
@@ -103,7 +107,15 @@ export function buildSetup(o: SessionOptions): Record<string, unknown> {
       systemInstruction: { parts: [{ text: o.systemPrompt }] },
       tools: [{ functionDeclarations: o.tools }],
       realtimeInputConfig: {
-        automaticActivityDetection: { silenceDurationMs: o.silenceMs, prefixPaddingMs: 200 },
+        automaticActivityDetection:
+          o.talkMode === 'hold'
+            ? { disabled: true }
+            : {
+                silenceDurationMs: o.silenceMs,
+                prefixPaddingMs: o.ignoreNoise === false ? 200 : 300,
+                startOfSpeechSensitivity: o.ignoreNoise === false ? 'START_SENSITIVITY_HIGH' : 'START_SENSITIVITY_LOW',
+                endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+              },
         activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
       },
       inputAudioTranscription: {},
@@ -284,6 +296,14 @@ export class LiveSession {
   sendAudio(base64Pcm16k: string): void {
     if (!this.ready) return;
     this.send({ realtimeInput: { audio: { data: base64Pcm16k, mimeType: 'audio/pcm;rate=16000' } } });
+  }
+
+  /** Talk button (hold mode): David starts / stops speaking. */
+  activityStart(): void {
+    if (this.ready) this.send({ realtimeInput: { activityStart: {} } });
+  }
+  activityEnd(): void {
+    if (this.ready) this.send({ realtimeInput: { activityEnd: {} } });
   }
 
   /** App instructions to the model mid-session. */
