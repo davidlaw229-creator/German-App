@@ -7,7 +7,7 @@ import { db, type LessonRecord, type ResumeState, type TranscriptLine } from '..
 import { getApiKey, getSettings } from '../data/settings';
 import { LiveError, LiveSession, type FunctionCall } from '../live/client';
 import { LessonClock, type ClockEvent } from './clock';
-import { pickGermanPhrase } from './german';
+import { isConfused, isRepeatRequest, pickGermanPhrase } from './german';
 import { buildContext, factualSummary, LessonMemory } from './memory';
 import { buildPlan, type LessonPlan } from './plan';
 import { appMsg, buildSystemPrompt, partDescription } from './prompt';
@@ -47,6 +47,7 @@ export class LessonController {
   private curYou: TranscriptLine | null = null;
   private curTutor: TranscriptLine | null = null;
   private phraseShownThisTurn = false;
+  private confusionSent = false;
   private endingTimer: number | undefined;
   private lastSave = 0;
   private slower = false;
@@ -432,6 +433,14 @@ export class LessonController {
     }
     this.curYou.text += t;
     this.ui.transcript(this.lines);
+    // App-level safety net: on any sign of confusion, tell the model to drop back to English.
+    if (!this.confusionSent && isConfused(this.curYou.text)) {
+      this.confusionSent = true;
+      this.live?.sendText(appMsg.confused());
+    } else if (!this.confusionSent && isRepeatRequest(this.curYou.text)) {
+      this.confusionSent = true;
+      this.live?.sendText(appMsg.goOver());
+    }
   }
 
   private onOutputText(t: string): void {
@@ -460,6 +469,7 @@ export class LessonController {
   }
 
   private closeYouLine(): void {
+    this.confusionSent = false;
     if (this.curYou) this.curYou.text = this.curYou.text.trim();
     this.curYou = null;
   }

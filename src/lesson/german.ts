@@ -33,3 +33,15 @@ export function pickGermanPhrase(turn: string): string | null {
   }
   return best ? best.replace(/[.,]$/, '') : null;
 }
+
+/** Did the learner just say he doesn't understand (English, German or Hebrew)? */
+export function isConfused(text: string): boolean {
+  const t = text.toLowerCase().replace(/[’']/g, "'");
+  return /\b(i don'?t understand|i didn'?t understand|don'?t understand|i don'?t get it|didn'?t get (it|that)|what do you mean|what does (that|it) mean|i'?m (lost|confused)|sorry\?|pardon|ich verstehe (das )?nicht|wie bitte|nicht verstanden)/.test(t) || /לא הבנתי|לא מבין|מה זאת אומרת/.test(t);
+}
+
+/** Did the learner ask to go over something again? */
+export function isRepeatRequest(text: string): boolean {
+  const t = text.toLowerCase().replace(/[’']/g, "'");
+  return /\b(go over (it|that|this|them)|go through (it|that) again|say (it|that) again|repeat (it|that|please)|one more time|what was that( word)?|what's that word|which word|explain (it|that|again)|can you explain|noch (ein)?mal)\b/.test(t) || /תחזור|עוד פעם|תסביר/.test(t);
+}
