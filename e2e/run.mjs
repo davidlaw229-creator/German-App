@@ -151,6 +151,14 @@ p2.includes('Items due for review:\n- Guten Tag = Good day') ? ok('missed item d
 const start2 = s4.sent.find((m) => m.realtimeInput?.text)?.realtimeInput.text ?? '';
 start2.includes('starts now with: Review') ? ok('lesson 2 starts with review') : fail(start2);
 
+// Moving between screens during a lesson keeps it running
+await page.click('nav >> text=Progress');
+await page.waitForTimeout(300);
+(await page.isVisible('text=Lesson running')) ? ok('Progress opens during a lesson') : fail('progress blocked during lesson');
+await page.click('text=Lesson running');
+await page.waitForTimeout(300);
+(await page.textContent('button.big.stop')) === 'End' ? ok('back on the lesson, still running') : fail('lesson lost after switching screens');
+
 // Part picker: jump straight to Wrap-up
 await page.selectOption('.part-select', { label: 'Wrap-up' });
 await page.waitForTimeout(300);

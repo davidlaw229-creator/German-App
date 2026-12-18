@@ -14,14 +14,12 @@ const routes: Record<string, () => Promise<HTMLElement>> = {
 
 async function render(): Promise<void> {
   const hash = routes[location.hash] ? location.hash : '#/';
-  if (hash !== '#/' && lessonRunning()) {
-    location.hash = '#/'; // keep the lesson screen while a lesson runs
-    return;
-  }
   const tab = (href: string, label: string) => h('a', { href, class: hash === href ? 'on' : '' }, label);
   const nav = h('nav', { class: 'tabs' }, tab('#/', 'Lesson'), tab('#/progress', 'Progress'), tab('#/settings', 'Settings'));
   const view = await routes[hash]();
-  app.replaceChildren(nav, view);
+  // The lesson keeps running on other screens; offer the way back.
+  const back = hash !== '#/' && lessonRunning() ? h('a', { href: '#/', class: 'banner back' }, '● Lesson running — tap to go back') : null;
+  app.replaceChildren(...[nav, back, view].filter((x): x is HTMLElement => !!x));
 }
 
 window.addEventListener('hashchange', () => void render());
