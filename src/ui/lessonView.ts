@@ -7,6 +7,7 @@ import { formatClock } from '../lesson/plan';
 import { TOPICS } from '../lesson/topics';
 import { lessonItemIds } from '../lesson/memory';
 import { h } from './dom';
+import { tidyLessons } from '../data/tidy';
 import { backupNow } from './settingsView';
 
 let controller: LessonController | null = null;
@@ -131,6 +132,7 @@ async function refreshIdleExtras(): Promise<void> {
   const resume = await db.getResume();
   u.resumeBtn.style.display = resume ? '' : 'none';
   if (resume) u.msg.textContent = 'A lesson was interrupted. Tap Resume to continue it, or Start for a new one.';
+  await tidyLessons(resume?.lessonId);
   const meta = await db.getMeta();
   const items = await db.allItems();
   const now = new Date();
@@ -156,7 +158,7 @@ async function refreshIdleExtras(): Promise<void> {
   syncTalkMode(false);
   const keepLesson = pendingRedo ? `r:${pendingRedo.id}` : u.partSelect.value.startsWith('r:') ? u.partSelect.value : '';
   const keepTopic = u.topicSelect.value;
-  const past = (await db.allLessons()).filter((l) => !l.redoOf && lessonItemIds(l).size > 0).reverse();
+  const past = (await db.allLessons()).filter((l) => !l.redoOf && lessonItemIds(l).size > 0); // Lesson 1 first
   const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   u.partText.dataset.currentTopic = String(meta.currentTopic);
   u.partSelect.replaceChildren(

@@ -101,7 +101,9 @@ export function partDescription(p: Part, plan: LessonPlan): string {
     case 'review':
       return 'Review the due items listed below.';
     case 'new':
-      return 'Teach new material for the current topic.';
+      return plan.kind === 'redo'
+        ? "Go through that lesson's words again from the start, one at a time, as if teaching them fresh: say the German slowly, give the English, have him say it."
+        : 'Teach new material for the current topic.';
     case 'roleplay':
       return 'Role-play a scene for the current topic.';
     case 'conversation':
@@ -131,7 +133,7 @@ export function buildSystemPrompt(p: PromptInput): string {
   lines.push(`- Current topic: ${topic.title}.${topic.grammar ? ` Grammar this topic may need: ${topic.grammar}.` : ''}`);
   lines.push(`- Lesson plan: ${p.plan.parts.map((x) => `${x.label} ${x.minutes} min`).join(', ')}.`);
   if (p.plan.kind === 'consolidation') lines.push('- This is a consolidation lesson: no new material.');
-  if (p.redoOf) lines.push(`- David chose to redo lesson ${p.redoOf}: practise the same words again (listed below as review items). No new material.`);
+  if (p.redoOf) lines.push(`- David chose to redo lesson ${p.redoOf}: go through the same words again from the start (listed below as review items). Teach no other new words.`);
 
   lines.push('', 'DATA FROM THE APP (the only source of truth about past lessons)');
   if (!p.ctx.hasHistory) {

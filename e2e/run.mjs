@@ -149,7 +149,7 @@ const s4 = sockets.at(-1);
 const p2 = s4.sent[0].setup.systemInstruction.parts[0].text;
 p2.includes('Items due for review:\n- Guten Tag = Good day') ? ok('missed item due in next lesson') : fail('missed item not in review');
 const start2 = s4.sent.find((m) => m.realtimeInput?.text)?.realtimeInput.text ?? '';
-start2.includes('starts now with: Review') ? ok('lesson 2 starts with review') : fail(start2);
+start2.includes('starts now with: New material') ? ok('lesson 2 starts with new material while under 3 words are known') : fail(start2);
 
 // Moving between screens during a lesson keeps it running
 await page.click('nav >> text=Progress');
@@ -172,10 +172,12 @@ page.once('dialog', (d) => d.accept());
 const before = sockets.length;
 await page.click('button[data-action=restart]');
 for (let i = 0; i < 50 && !(sockets.length > before && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
-sockets.length > before ? ok('Restart opens a new lesson') : fail('restart did not reconnect');
+sockets.length > before ? ok('Restart reconnects') : fail('restart did not reconnect');
+sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text.includes('Lesson number 2.') ? ok('Restart starts the same lesson (2) again') : fail('restart changed the lesson number');
+(sockets.at(-1).sent.find((m) => m.realtimeInput?.text)?.realtimeInput.text ?? '').includes('starts now with: New material') ? ok('restarted lesson begins at the start') : fail('restart did not begin at the start');
 (await page.textContent('button.big.stop')) === 'End' ? ok('new lesson running after Restart') : fail('not running after restart');
 const lessonCount = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('german-tutor'); r.onsuccess = () => { const q = r.result.transaction('lessons').objectStore('lessons').getAll(); q.onsuccess = () => res(q.result.length); }; }));
-lessonCount === 3 ? ok('restarted lesson was saved') : fail(`lessons ${lessonCount}`);
+lessonCount === 2 ? ok('restart replaced the attempt (no extra lesson)') : fail(`lessons ${lessonCount}`);
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(300);
@@ -217,7 +219,7 @@ for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) 
 const rp = sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text;
 rp.includes('redo lesson 1') && rp.includes('- Guten Tag = Good day') && !rp.includes('- Danke =') ? ok('redo reviews lesson 1 words only') : fail('redo prompt wrong');
 await page.screenshot({ path: 'e2e/06-redo.png' });
-(await page.textContent('.part > span')).startsWith('Review') ? ok('title shows the lesson part once started') : fail('title not switched to part');
+(await page.textContent('.part > span')).startsWith('New') ? ok('repeat starts from the beginning (title shows the part)') : fail('title not switched to part');
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(1200);

@@ -10,6 +10,7 @@ import { LessonClock, type ClockEvent } from './clock';
 import { isConfused, isRepeatRequest, pickGermanPhrase } from './german';
 import { buildContext, factualSummary, LessonMemory, lessonItemIds } from './memory';
 import { buildPlan, type LessonPlan } from './plan';
+import { tidyLessons } from '../data/tidy';
 import { appMsg, buildSystemPrompt, partDescription } from './prompt';
 import { TOOL_DECLARATIONS } from './tools';
 
@@ -119,12 +120,12 @@ export class LessonController {
     }
   }
 
-  /** End the current lesson (it is saved) and start a new one of the same length. */
+  /** Start this same lesson again from the beginning (same number, same topic, same length). */
   async restart(): Promise<void> {
     const short = this.plan?.short ?? false;
     const choice: StartChoice = { topic: this.lesson?.topic, redoOf: this.lesson?.redoOf?.id };
     void this.audio.ctx?.resume(); // while still inside the tap, for iOS
-    await this.end();
+    await this.end(true); // this attempt is dropped; words already learnt stay learnt
     await this.start(short, choice);
   }
 
@@ -141,12 +142,13 @@ export class LessonController {
       return;
     }
     await this.finishAbandoned();
+    await tidyLessons(); // numbers stay 1, 2, 3… with no false starts in between
     const meta = await db.getMeta();
     const redoSource = choice.redoOf ? await db.getLesson(choice.redoOf) : undefined;
     const number = meta.lessonCount + 1;
     // Redo lessons don't count towards the every-seventh progress check.
     const fullNumber = short || redoSource ? null : meta.fullLessonCount + 1;
-    this.plan = buildPlan(number, fullNumber ?? 0, short, !!redoSource);
+    this.plan = buildPlan(number, fullNumber ?? 0, short, !!redoSource, (await db.allItems()).length);
     await db.putMeta({ ...meta, lessonCount: number, fullLessonCount: fullNumber ?? meta.fullLessonCount });
     this.lesson = {
       id: crypto.randomUUID(),
@@ -154,6 +156,7 @@ export class LessonController {
       fullNumber,
       short,
       kind: this.plan.kind,
+      noReview: this.plan.parts[0].id !== 'review' || undefined,
       topic: redoSource?.topic ?? choice.topic ?? meta.currentTopic,
       redoOf: redoSource ? { id: redoSource.id, number: redoSource.number } : undefined,
       startedAt: new Date().toISOString(),
@@ -187,7 +190,7 @@ export class LessonController {
         return;
       }
       this.lesson = lesson;
-      this.plan = buildPlan(lesson.number, lesson.fullNumber ?? 0, lesson.short, lesson.kind === 'redo');
+      this.plan = buildPlan(lesson.number, lesson.fullNumber ?? 0, lesson.short, lesson.kind === 'redo', lesson.noReview ? 0 : Infinity);
       this.clock = new LessonClock(this.plan, r);
       this.memory = new LessonMemory(lesson);
       this.lines = [...lesson.transcript];
@@ -373,7 +376,7 @@ export class LessonController {
     this.emit();
   }
 
-  async end(): Promise<void> {
+  async end(discard = false): Promise<void> {
     clearTimeout(this.endingTimer);
     clearInterval(this.timer);
     if (!this.lesson || !this.clock) {
@@ -397,25 +400,20 @@ export class LessonController {
     lesson.transcript = this.lines;
     const items = await db.allItems();
     if (!lesson.summary) lesson.summary = factualSummary(lesson, items);
-    const trivial = !lesson.results.length && !lesson.itemsAdded.length && this.clock.elapsedMs < 3 * 60_000;
+    const trivial = discard || (!lesson.results.length && !lesson.itemsAdded.length && this.clock.elapsedMs < 3 * 60_000);
     if (trivial) {
-      // A false start: don't let it count as a lesson.
+      // A false start or a restart: don't let it count as a lesson.
       await db.deleteLesson(lesson.id);
-      const meta = await db.getMeta();
-      await db.putMeta({
-        ...meta,
-        lessonCount: Math.max(0, meta.lessonCount - 1),
-        fullLessonCount: lesson.fullNumber ? Math.max(0, meta.fullLessonCount - 1) : meta.fullLessonCount,
-      });
     } else {
       await db.putLesson(lesson);
     }
     await db.clearResume();
+    await tidyLessons();
     this.lesson = null;
     this.clock = null;
     this.slower = false;
     this.audio.setPlaybackRate(1);
-    this.setState('ended', trivial ? 'Lesson cancelled (too short to count).' : 'Lesson saved.');
+    this.setState('ended', discard ? '' : trivial ? 'Lesson cancelled (too short to count).' : 'Lesson saved.');
   }
 
   async pause(message: string): Promise<void> {

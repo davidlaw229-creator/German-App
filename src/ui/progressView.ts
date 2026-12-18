@@ -53,7 +53,7 @@ export async function progressView(): Promise<HTMLElement> {
       ? h(
           'div',
           { class: 'stack' },
-          ...[...lessons].reverse().map((l) =>
+          ...lessons.map((l) =>
             h(
               'details',
               {},

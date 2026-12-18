@@ -91,12 +91,18 @@ describe('lesson clock (app-controlled)', () => {
 });
 
 describe('choosing lessons and parts', () => {
-  it('redo lessons have no new material and fit the length', () => {
+  it('a repeated lesson starts from the beginning (its words taught again) and fits the length', () => {
     const full = buildPlan(9, 0, false, true);
     expect(full.kind).toBe('redo');
-    expect(full.parts.map((p) => p.id)).toEqual(['review', 'roleplay', 'wrapup']);
+    expect(full.parts.map((p) => p.id)).toEqual(['new', 'roleplay', 'wrapup']);
+    expect(buildPlan(9, 0, true, true).parts[0].id).toBe('new');
     expect(full.totalMs).toBe(30 * MIN);
     expect(buildPlan(9, 0, true, true).totalMs).toBe(10 * MIN);
+  });
+  it('with almost nothing learnt yet, a lesson starts with new material, not review', () => {
+    expect(buildPlan(4, 4, false, false, 0).parts[0].id).toBe('new');
+    expect(buildPlan(4, 4, true, false, 2).parts[0].id).toBe('new');
+    expect(buildPlan(4, 4, false, false, 12).parts[0].id).toBe('review');
   });
   it('can jump to any part, forward or back; the part gets its full time', () => {
     const c = new LessonClock(buildPlan(2, 2, false));

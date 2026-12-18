@@ -35,13 +35,17 @@ const part = (id: PartId, minutes: number): Part => ({ id, label: LABEL[id], min
  * @param fullLessonNumber 1-based number of this lesson among FULL lessons (ignored when short).
  * @param short 10-minute lesson.
  */
-export function buildPlan(lessonNumber: number, fullLessonNumber: number, short: boolean, redo = false): LessonPlan {
+/**
+ * knownItems: how many words David has learnt so far. With almost nothing learnt there is
+ * nothing to review, so the lesson starts with new material, like lesson 1.
+ */
+export function buildPlan(lessonNumber: number, fullLessonNumber: number, short: boolean, redo = false, knownItems = Infinity): LessonPlan {
   if (redo) {
-    // Practise a past lesson's words again: no new material.
-    const parts = short ? [part('review', 4), part('roleplay', 6)] : [part('review', 10), part('roleplay', 15), part('wrapup', 5)];
+    // Go through a past lesson again from the start: its words taught again, then the scene.
+    const parts = short ? [part('new', 4), part('roleplay', 6)] : [part('new', 10), part('roleplay', 15), part('wrapup', 5)];
     return { kind: 'redo', short, parts, totalMs: parts.reduce((s, p) => s + p.minutes * 60_000, 0) };
   }
-  const first = lessonNumber === 1;
+  const first = lessonNumber === 1 || knownItems < 3;
   let parts: Part[];
   let kind: LessonKind = 'normal';
 

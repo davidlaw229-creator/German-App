@@ -12,6 +12,8 @@ export interface LessonRecord {
   id: string;
   number: number;
   fullNumber: number | null;
+  /** started with new material because there was nothing to review */
+  noReview?: boolean;
   short: boolean;
   kind: LessonKind;
   topic: number;
