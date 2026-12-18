@@ -2,7 +2,6 @@
 
 const S = (description: string) => ({ type: 'STRING', description });
 const B = (description: string) => ({ type: 'BOOLEAN', description });
-const I = (description: string) => ({ type: 'INTEGER', description });
 
 export const TOOL_DECLARATIONS = [
   {
@@ -21,7 +20,7 @@ export const TOOL_DECLARATIONS = [
   },
   {
     name: 'add_item',
-    description: 'Save a new word or phrase you have just taught. Call for every new item.',
+    description: 'Save a word from today\'s lesson list that you have just taught. Words outside the list are refused.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -29,14 +28,13 @@ export const TOOL_DECLARATIONS = [
         english: S('English meaning.'),
         article: S('For nouns only: der, die or das.'),
         plural: S('For nouns only: the plural form without article, e.g. "Bahnhöfe".'),
-        topic: I('Topic number 1-10, if different from the current topic.'),
       },
       required: ['german', 'english'],
     },
   },
   {
     name: 'show_phrase',
-    description: 'Show a German phrase large on David\'s screen.',
+    description: 'Show a German phrase large on David\'s screen. Only words from the lesson lists are shown.',
     parameters: {
       type: 'OBJECT',
       properties: { german: S('The German phrase.'), english: S('Its English meaning.') },

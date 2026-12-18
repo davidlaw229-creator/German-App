@@ -10,8 +10,9 @@ describe('lesson plan', () => {
     expect(ids(2, 2, false)).toEqual(['review:7', 'new:8', 'roleplay:10', 'wrapup:5']);
     expect(buildPlan(2, 2, false).totalMs).toBe(30 * MIN);
   });
-  it('short lesson: review 4, role-play 6 = 10 min', () => {
-    expect(ids(5, 3, true)).toEqual(['review:4', 'roleplay:6']);
+  it('short lesson: review 2, new 4, role-play 4 = 10 min; review lessons have no new part', () => {
+    expect(ids(5, 3, true)).toEqual(['review:2', 'new:4', 'roleplay:4']);
+    expect(ids(7, 7, true)).toEqual(['review:4', 'roleplay:6']);
     expect(buildPlan(5, 3, true).totalMs).toBe(10 * MIN);
   });
   it('lesson 1 skips review and gives its time to new material', () => {

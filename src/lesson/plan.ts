@@ -31,8 +31,8 @@ const LABEL: Record<PartId, string> = {
 const part = (id: PartId, minutes: number): Part => ({ id, label: LABEL[id], minutes });
 
 /**
- * @param lessonNumber 1-based number of this lesson (all lessons, full or short).
- * @param fullLessonNumber 1-based number of this lesson among FULL lessons (ignored when short).
+ * @param lessonNumber course lesson number.
+ * @param fullLessonNumber the number that decides the every-seventh review (the same course number).
  * @param short 10-minute lesson.
  */
 export function buildPlan(lessonNumber: number, fullLessonNumber: number, short: boolean, redo = false): LessonPlan {
@@ -46,8 +46,13 @@ export function buildPlan(lessonNumber: number, fullLessonNumber: number, short:
   let kind: LessonKind = 'normal';
 
   if (short) {
-    // Review 4, role-play 6. Lesson 1: review time goes to new material.
-    parts = first ? [part('new', 4), part('roleplay', 6)] : [part('review', 4), part('roleplay', 6)];
+    // A short lesson must still teach the lesson's words before using them in a role-play.
+    // Lesson 1 has nothing to review; review lessons have nothing new.
+    parts = first
+      ? [part('new', 4), part('roleplay', 6)]
+      : fullLessonNumber % 7 === 0
+        ? [part('review', 4), part('roleplay', 6)]
+        : [part('review', 2), part('new', 4), part('roleplay', 4)];
   } else if (!first && fullLessonNumber % 7 === 0) {
     // Every seventh full lesson: no new material; longer conversation, then an honest assessment.
     kind = 'consolidation';

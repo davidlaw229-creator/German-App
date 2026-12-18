@@ -147,7 +147,7 @@ await page.click('button.big:has-text("Start")');
 await page.waitForTimeout(800);
 const s4 = sockets.at(-1);
 const p2 = s4.sent[0].setup.systemInstruction.parts[0].text;
-p2.includes('Items due for review:\n- Guten Tag = Good day') ? ok('missed item due in next lesson') : fail('missed item not in review');
+p2.includes('Items due for review:\n- Guten Tag = good day') ? ok('missed item due in next lesson') : fail('missed item not in review');
 const start2 = s4.sent.find((m) => m.realtimeInput?.text)?.realtimeInput.text ?? '';
 start2.includes('starts now with: Review') ? ok('lesson 2 starts with review') : fail(start2);
 
@@ -187,57 +187,42 @@ await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(300);
 
-// Tap the "Lesson N" title to change the lesson
-await page.selectOption('.topic-select', 't:3');
-(await page.textContent('.topic-line > span')).startsWith('Topic 3') ? ok('topic line under the title changes the topic') : fail(`topic ${await page.textContent('.topic-line > span')}`);
-// Topic picker
-await page.selectOption('.topic-select', 't:4');
+// Lesson picker: every lesson, by number only
+const opts = await page.locator('.part > select option').allTextContents();
+opts.length === 42 && opts.every((o, i) => o === `Lesson ${i + 1}`) ? ok('picker lists Lesson 1 to Lesson 42 and nothing else') : fail(`options ${opts}`);
+await page.screenshot({ path: 'e2e/06-front.png' });
+await page.selectOption('.part > select', '15');
+(await page.textContent('.part > span')) === 'Lesson 15 ▾' ? ok('title shows the chosen lesson') : fail(`title ${await page.textContent('.part > span')}`);
 let n0 = sockets.length;
 await page.waitForTimeout(1100);
 await page.click('button.big:has-text("Start")');
 for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
-sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text.includes('Current topic: Ordering food') ? ok('chosen topic used') : fail('topic not used');
-await page.waitForTimeout(1100);
-await page.click('button.big.stop');
-await page.waitForTimeout(300);
-
-// Redo lesson 1 from Progress
-await page.click('text=Progress');
-await page.waitForTimeout(300);
-const d1 = page.locator('details', { has: page.locator('summary', { hasText: '#1 ' }) });
-await d1.locator('summary').click();
-await d1.locator('button:has-text("words again")').click();
-await page.waitForTimeout(300);
-(await page.textContent('.part > span')).startsWith('Repeat Lesson 1') ? ok('Progress → repeat shows in the top-left title') : fail(`title ${await page.textContent('.part > span')}`);
-
-n0 = sockets.length;
-await page.waitForTimeout(1100);
-await page.click('button.big:has-text("Start")');
-for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
-const rp = sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text;
-rp.includes('redo lesson 1') && rp.includes('- Guten Tag = Good day') && !rp.includes('- Danke =') ? ok('redo reviews lesson 1 words only') : fail('redo prompt wrong');
-await page.screenshot({ path: 'e2e/06-redo.png' });
+const s15 = sockets.at(-1);
+const p15 = s15.sent[0].setup.systemInstruction.parts[0].text;
+p15.includes('- der Kaffee (plural: die Kaffees) = coffee') && !p15.includes('der Bahnhof') ? ok('chosen lesson sets the word list') : fail('lesson 15 words');
+// Words outside the lesson are refused and not shown
+const before15 = await page.textContent('.phrase .de');
+s15.ws.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'z1', name: 'add_item', args: { german: 'Schmetterling', english: 'butterfly' } }, { id: 'z2', name: 'show_phrase', args: { german: 'Guten Appetit' } }] } }));
+await page.waitForTimeout(400);
+const refused = s15.sent.filter((m) => m.toolResponse).flatMap((m) => m.toolResponse.functionResponses);
+refused.length === 2 && refused.every((r) => r.response.error) && (await page.textContent('.phrase .de')) === before15 ? ok('untaught words refused and not shown') : fail(`refused ${JSON.stringify(refused)}`);
 (await page.textContent('.part > span')).startsWith('Review') ? ok('title shows the lesson part once started') : fail('title not switched to part');
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(1200);
-// Repeat chosen straight from the front page
-const opts = await page.locator('.part > select option').allTextContents();
-opts.some((o) => o.startsWith('Lesson 1 ·')) ? ok('front page lists past lessons to repeat') : fail(`options ${opts}`);
-const v1 = await page.locator('.part > select option', { hasText: 'Lesson 1 ·' }).getAttribute('value');
-await page.selectOption('.part > select', v1);
-(await page.isDisabled('.topic-select')) ? ok('repeat keeps that lesson\'s topic') : fail('topic not locked on repeat');
-n0 = sockets.length;
-await page.click('button.big:has-text("Start")');
-for (let i = 0; i < 50 && !(sockets.length > n0 && sockets.at(-1).sent.some((m) => m.realtimeInput?.text)); i++) await page.waitForTimeout(100);
-sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text.includes('redo lesson 1') ? ok('repeat from front page works') : fail('front-page repeat failed');
-(await page.textContent('.phrase .de')) === '' ? ok('old phrase cleared') : fail(`phrase ${await page.textContent('.phrase .de')}`);
-await page.waitForTimeout(1100);
-await page.click('button.big.stop');
+
+// Progress lists the lessons and opens one
+await page.click('text=Progress');
+await page.waitForTimeout(300);
+const d3 = page.locator('details.topic', { has: page.getByText('Lesson 3', { exact: true }) });
+await d3.locator('summary').click();
+await page.screenshot({ path: 'e2e/07-progress-lessons.png' });
+await d3.locator('button').click();
+await page.waitForTimeout(300);
+(await page.textContent('.part > span')) === 'Lesson 3 ▾' ? ok('Progress opens a lesson') : fail(`title ${await page.textContent('.part > span')}`);
 
 // Hold-to-talk, chosen on the main screen
 await page.waitForTimeout(1200);
-await page.selectOption('.part > select', '');
 (await page.isVisible('.talkmode')) ? ok('talk mode switch on front page') : fail('no talk mode switch');
 await page.click('.talkmode button[data-mode="hold"]');
 n0 = sockets.length;
@@ -261,7 +246,7 @@ await page.waitForTimeout(400);
 const n2 = hs.sent.length;
 await page.waitForTimeout(400);
 !hs.sent.slice(n2).some(loud) ? ok('letting go sends silence again') : fail('mic still sent after release');
-await page.screenshot({ path: 'e2e/07-hold.png' });
+await page.screenshot({ path: 'e2e/08-hold.png' });
 // switch back mid-lesson, no restart
 await page.click('.talkmode button[data-mode="handsfree"]');
 const n3 = hs.sent.length;

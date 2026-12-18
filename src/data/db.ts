@@ -15,6 +15,8 @@ export interface LessonRecord {
   short: boolean;
   kind: LessonKind;
   topic: number;
+  /** Course lesson (1-42). Missing on records made before the fixed course. */
+  unit?: number;
   /** id and number of the past lesson this one redoes */
   redoOf?: { id: string; number: number };
   startedAt: string;
@@ -36,6 +38,10 @@ export interface Meta {
   lessonCount: number;
   fullLessonCount: number;
   topicsMastered: number[];
+  /** Next course lesson; missing until the first lesson of the fixed course is finished. */
+  currentUnit?: number;
+  /** Finished course lessons. */
+  unitsDone?: number[];
   lastBackupAt?: string;
   lastBackupReminderAt?: string;
   createdAt: string;

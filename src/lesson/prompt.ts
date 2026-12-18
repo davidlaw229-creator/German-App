@@ -1,9 +1,10 @@
 import type { LessonContext } from './memory';
 import type { LessonPlan, Part } from './plan';
 import type { Item } from './srs';
+import { NAMES, type Unit, type Word } from './curriculum';
 import { topicById } from './topics';
 
-/** David's tutor instructions, verbatim. */
+/** David's tutor instructions. */
 export const TUTOR_INSTRUCTIONS = `You are David's German tutor, in a spoken lesson. He is a complete beginner,
 fluent in English and Hebrew. Goal: everyday conversation and travel.
 
@@ -25,10 +26,11 @@ SPEAKING
 LESSON PARTS (the app tells you when to change)
 - Review: give the English for the due items, in mixed order; he says the
   German. Ask for whole sentences as soon as he can make them.
-- New material: one situation, 5 to 7 phrases, at most one grammar point,
-  explained in two or three sentences. Teach nouns with their article.
+- New material: teach only the words listed for today's lesson, in that order,
+  one at a time. At most one grammar point, the one listed, explained in two or
+  three sentences. Teach nouns with their article.
 - Role-play: play a waiter, receptionist, shop assistant, passer-by or new
-  acquaintance. Add one small surprise. Stay in character unless he is stuck.
+  acquaintance. Add one small surprise that needs only words he knows. Stay in character unless he is stuck.
 - Wrap-up: test today's phrases without hints, name his most important
   mistake, and give him one sentence to say aloud later today.
 
@@ -76,9 +78,17 @@ const APP_RULES = `HOW THIS APP WORKS
   say plainly what you heard, give him the correct version, and move on. Do not keep
   pressing the same point: after two failed tries at one item, give the answer, record
   it as wrong, move to something else, and come back to it later.
-- Use only German words he already knows (the app's items) or the phrase you are teaching
-  right now. Any other German word must get its English meaning straight after it. No
-  grammar jargon without a plain-English explanation.
+- THE WORD LIST IS A HARD LIMIT. The app's course decides what he learns, not you. The only
+  German you may say is the German under TODAY'S NEW WORDS and WORDS HE KNOWS, and sentences
+  built only from those words. Never add a German word of your own, not even with a translation,
+  and not even a common one. If you need any other word, say it in English. Before every
+  German sentence, check each word against the lists.
+- In role-play your character follows the same limit: short German lines from the lists, and
+  plain English for everything else. Do not use one of today's new words before teaching it.
+- If he asks for a German word outside the lists, tell him once, briefly, then return to the
+  lesson. Do not drill, test or add it.
+- If a tool answers that a word is not in this lesson, stop using that word at once.
+- No grammar jargon without a plain-English explanation.
 - When he asks you to go over something ("go over that", "say it again", "what was that
   word?", "explain", "noch einmal"), always do it, at once: repeat the German slowly, word
   by word, with the English meaning of each word, then ask him to say it. Never skip
@@ -96,16 +106,24 @@ function itemLine(i: Item): string {
   return `- ${noun} = ${i.english}${record}`;
 }
 
-export function partDescription(p: Part, plan: LessonPlan): string {
+const wordLine = (w: Word) => `${w.article ? `${w.article} ` : ''}${w.german}${w.plural ? ` (plural: die ${w.plural})` : ''} = ${w.english}`;
+
+export function partDescription(p: Part, plan: LessonPlan, unit?: Unit): string {
   switch (p.id) {
     case 'review':
-      return 'Review the due items listed below.';
+      return 'Review the due items listed in the app data. If none are listed, say so in a few words and call lesson_control with "next" at once.';
     case 'new':
-      return 'Teach new material for the current topic.';
+      return unit
+        ? `Teach exactly these words, in this order, one at a time, and no others: ${unit.words.map(wordLine).join('; ')}.`
+        : 'Teach new material for the current topic.';
     case 'roleplay':
-      return 'Role-play a scene for the current topic.';
+      return unit
+        ? `Role-play this scene: ${unit.scene} Use only German from the word lists; say anything else in English.`
+        : 'Role-play a scene for the current topic.';
     case 'conversation':
-      return 'Hold a longer free conversation that mixes all past topics and the items he knows. No new material.';
+      return unit
+        ? `Hold a longer conversation around this scene: ${unit.scene} Use only German from the word list; say anything else in English. No new material.`
+        : 'Hold a longer free conversation that mixes all past topics and the items he knows. No new material.';
     case 'wrapup':
       return plan.kind === 'consolidation'
         ? 'Wrap-up for a progress check: say plainly what is solid, what is weak, and what to repeat, based on the data below and today. Then call save_assessment and save_summary.'
@@ -120,6 +138,8 @@ export interface PromptInput {
   ctx: LessonContext;
   /** Present when we must start a fresh connection in the middle of a lesson. */
   resume?: { partIndex: number; minutesLeftInPart: number; recentTranscript: string };
+  /** The course lesson. */
+  unit?: Unit;
   /** number of the past lesson being redone */
   redoOf?: number;
 }
@@ -128,10 +148,21 @@ export function buildSystemPrompt(p: PromptInput): string {
   const topic = topicById(p.topicId);
   const lines: string[] = [TUTOR_INSTRUCTIONS, '', APP_RULES, '', 'TODAY'];
   lines.push(`- Lesson number ${p.lessonNumber}${p.plan.short ? ' (short 10-minute lesson)' : ''}.`);
-  lines.push(`- Current topic: ${topic.title}.${topic.grammar ? ` Grammar this topic may need: ${topic.grammar}.` : ''}`);
+  lines.push(`- Current topic: ${topic.title}.${p.unit ? (p.unit.grammar ? ` Grammar point for this lesson: ${p.unit.grammar}.` : ' No grammar point today.') : topic.grammar ? ` Grammar this topic may need: ${topic.grammar}.` : ''}`);
   lines.push(`- Lesson plan: ${p.plan.parts.map((x) => `${x.label} ${x.minutes} min`).join(', ')}.`);
+  if (p.unit) lines.push(`- This lesson is: ${p.unit.title}.`);
   if (p.plan.kind === 'consolidation') lines.push('- This is a consolidation lesson: no new material.');
   if (p.redoOf) lines.push(`- David chose to redo lesson ${p.redoOf}: practise the same words again (listed below as review items). No new material.`);
+
+  if (p.unit) {
+    if (p.unit.words.length) {
+      lines.push('', "TODAY'S NEW WORDS (teach all of these, in this order, and no others)");
+      p.unit.words.forEach((w) => lines.push(`- ${wordLine(w)}`));
+    }
+    lines.push('', 'WORDS HE KNOWS (the only other German you may use)');
+    lines.push(p.ctx.known.length ? p.ctx.known.map(wordLine).join('; ') : 'None yet.');
+    lines.push(`You may also use these names: ${NAMES.join(', ')}.`);
+  }
 
   lines.push('', 'DATA FROM THE APP (the only source of truth about past lessons)');
   if (!p.ctx.hasHistory) {
@@ -167,15 +198,15 @@ export function buildSystemPrompt(p: PromptInput): string {
 
 /** App → model messages. */
 export const appMsg = {
-  start(plan: LessonPlan, hasHistory: boolean): string {
+  start(plan: LessonPlan, hasHistory: boolean, unit?: Unit): string {
     const first = plan.parts[0];
-    return `[APP] The lesson starts now with: ${first.label}. ${partDescription(first, plan)} Greet David in one short sentence${hasHistory ? '' : ', say this is the first lesson'}, then begin.`;
+    return `[APP] The lesson starts now with: ${first.label}. ${partDescription(first, plan, unit)} Greet David in one short sentence${hasHistory ? '' : ', say this is the first lesson'}, then begin.`;
   },
-  movePart(p: Part, plan: LessonPlan): string {
-    return `[APP] Time for this part is up. After the current exchange, move on to: ${p.label}. ${partDescription(p, plan)}`;
+  movePart(p: Part, plan: LessonPlan, unit?: Unit): string {
+    return `[APP] Time for this part is up. After the current exchange, move on to: ${p.label}. ${partDescription(p, plan, unit)}`;
   },
-  jumpPart(p: Part, plan: LessonPlan): string {
-    return `[APP] David chose to go to another part. Switch now to: ${p.label}. ${partDescription(p, plan)}`;
+  jumpPart(p: Part, plan: LessonPlan, unit?: Unit): string {
+    return `[APP] David chose to go to another part. Switch now to: ${p.label}. ${partDescription(p, plan, unit)}`;
   },
   oneMinuteLeft(): string {
     return '[APP] About one minute of lesson time is left. Bring the wrap-up to a close.';

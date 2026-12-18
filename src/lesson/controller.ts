@@ -8,16 +8,15 @@ import { getApiKey, getSettings, saveSettings } from '../data/settings';
 import { LiveError, LiveSession, type FunctionCall } from '../live/client';
 import { LessonClock, type ClockEvent } from './clock';
 import { isConfused, isRepeatRequest, pickGermanPhrase } from './german';
-import { buildContext, factualSummary, LessonMemory, lessonItemIds } from './memory';
+import { unitByNumber, type Unit } from './curriculum';
+import { buildContext, currentUnit, factualSummary, finishUnit, LessonMemory, lessonItemIds } from './memory';
 import { buildPlan, type LessonPlan } from './plan';
 import { appMsg, buildSystemPrompt, partDescription } from './prompt';
 import { TOOL_DECLARATIONS } from './tools';
 
 export interface StartChoice {
-  /** topic to practise; default: the next topic in order */
-  topic?: number;
-  /** id of a past lesson to redo */
-  redoOf?: string;
+  /** course lesson; default: the next one */
+  unit?: number;
 }
 
 export type LessonState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'paused' | 'ending' | 'ended' | 'error';
@@ -122,7 +121,7 @@ export class LessonController {
   /** End the current lesson (it is saved) and start a new one of the same length. */
   async restart(): Promise<void> {
     const short = this.plan?.short ?? false;
-    const choice: StartChoice = { topic: this.lesson?.topic, redoOf: this.lesson?.redoOf?.id };
+    const choice: StartChoice = { unit: this.lesson?.unit };
     void this.audio.ctx?.resume(); // while still inside the tap, for iOS
     await this.end();
     await this.start(short, choice);
@@ -142,11 +141,10 @@ export class LessonController {
     }
     await this.finishAbandoned();
     const meta = await db.getMeta();
-    const redoSource = choice.redoOf ? await db.getLesson(choice.redoOf) : undefined;
+    const unit = unitByNumber(choice.unit ?? currentUnit(meta));
     const number = meta.lessonCount + 1;
-    // Redo lessons don't count towards the every-seventh progress check.
-    const fullNumber = short || redoSource ? null : meta.fullLessonCount + 1;
-    this.plan = buildPlan(number, fullNumber ?? 0, short, !!redoSource);
+    const fullNumber = short ? null : meta.fullLessonCount + 1;
+    this.plan = buildPlan(unit.n, unit.n, short);
     await db.putMeta({ ...meta, lessonCount: number, fullLessonCount: fullNumber ?? meta.fullLessonCount });
     this.lesson = {
       id: crypto.randomUUID(),
@@ -154,8 +152,8 @@ export class LessonController {
       fullNumber,
       short,
       kind: this.plan.kind,
-      topic: redoSource?.topic ?? choice.topic ?? meta.currentTopic,
-      redoOf: redoSource ? { id: redoSource.id, number: redoSource.number } : undefined,
+      topic: unit.topic,
+      unit: unit.n,
       startedAt: new Date().toISOString(),
       completed: false,
       partsReached: [this.plan.parts[0].id],
@@ -172,7 +170,7 @@ export class LessonController {
     const ctx = await this.context();
     const ok = await this.openSession(undefined, false);
     if (!ok) return;
-    this.live!.sendText(appMsg.start(this.plan, ctx.hasHistory));
+    this.live!.sendText(appMsg.start(this.plan, ctx.hasHistory, unit));
     this.beginRunning();
   }
 
@@ -187,7 +185,9 @@ export class LessonController {
         return;
       }
       this.lesson = lesson;
-      this.plan = buildPlan(lesson.number, lesson.fullNumber ?? 0, lesson.short, lesson.kind === 'redo');
+      this.plan = lesson.unit
+        ? buildPlan(lesson.unit, lesson.unit, lesson.short)
+        : buildPlan(lesson.number, lesson.fullNumber ?? 0, lesson.short, lesson.kind === 'redo'); // from before the fixed course
       this.clock = new LessonClock(this.plan, r);
       this.memory = new LessonMemory(lesson);
       this.lines = [...lesson.transcript];
@@ -219,7 +219,8 @@ export class LessonController {
     const clock = this.clock!;
     const systemPrompt = buildSystemPrompt({
       plan,
-      lessonNumber: this.lesson!.number,
+      lessonNumber: this.lesson!.unit ?? this.lesson!.number,
+      unit: this.unit,
       topicId: this.lesson!.topic,
       ctx,
       redoOf: this.lesson!.redoOf?.number,
@@ -309,7 +310,7 @@ export class LessonController {
     const plan = this.plan!;
     if (e.type === 'part') {
       this.lesson!.partsReached.push(e.part.id);
-      const msg = e.reason === 'time' ? appMsg.movePart(e.part, plan) : appMsg.jumpPart(e.part, plan);
+      const msg = e.reason === 'time' ? appMsg.movePart(e.part, plan, this.unit) : appMsg.jumpPart(e.part, plan, this.unit);
       this.live?.sendText(msg);
       this.appLine(`${e.part.label}`);
       if (e.part.id === 'wrapup') void this.sendTodayItems();
@@ -337,9 +338,13 @@ export class LessonController {
     await db.clearResume();
   }
 
+  private get unit(): Unit | undefined {
+    return this.lesson?.unit ? unitByNumber(this.lesson.unit) : undefined;
+  }
+
   private async context() {
     const src = this.lesson?.redoOf ? await db.getLesson(this.lesson.redoOf.id) : undefined;
-    return buildContext(new Date(), src ? lessonItemIds(src) : undefined);
+    return buildContext(new Date(), src ? lessonItemIds(src) : undefined, this.unit);
   }
 
   // ---------- controls ----------
@@ -409,6 +414,11 @@ export class LessonController {
       });
     } else {
       await db.putLesson(lesson);
+      // A full lesson that reached its wrap-up is done. A short one only counts if the role-play needed no help.
+      const practised = lesson.results.length > 0 || lesson.itemsAdded.length > 0;
+      if (lesson.unit && !lesson.short && practised && lesson.partsReached.includes('wrapup')) {
+        await db.putMeta(finishUnit(await db.getMeta(), lesson.unit));
+      }
     }
     await db.clearResume();
     this.lesson = null;
@@ -468,9 +478,12 @@ export class LessonController {
         this.showPhrase(r.item.article ? `${r.item.article} ${r.item.german}` : r.item.german, r.item.english);
         return { result: r.existed ? 'already known; not added again' : 'saved' };
       }
-      case 'show_phrase':
+      case 'show_phrase': {
+        const unknown = await m.untaught(String(a.german ?? ''));
+        if (unknown.length) return { error: `Not shown: he has not been taught: ${unknown.join(', ')}. Use only German from the word lists, and say anything else in English.` };
         this.showPhrase(String(a.german ?? ''), a.english);
         return { result: 'shown' };
+      }
       case 'lesson_control': {
         const action = String(a.action);
         if (action === 'next' || action === 'wrap_up') {
@@ -480,7 +493,7 @@ export class LessonController {
           this.appLine(ev.part.label);
           this.emit();
           if (ev.part.id === 'wrapup') void this.sendTodayItems();
-          return { result: `Moved to ${ev.part.label}. ${partDescription(ev.part, this.plan!)}` };
+          return { result: `Moved to ${ev.part.label}. ${partDescription(ev.part, this.plan!, this.unit)}` };
         }
         if (action === 'slower') {
           this.slower = true;
@@ -492,7 +505,7 @@ export class LessonController {
       case 'report_roleplay': {
         const r = await m.reportRoleplay(!!a.unaided);
         if (a.notes) this.lesson!.mainMistake ??= String(a.notes);
-        return r.advancedTo ? { result: `saved; the next lesson moves on to topic ${r.advancedTo}` } : { result: 'saved' };
+        return r.advancedTo ? { result: `saved; the next lesson is lesson ${r.advancedTo}` } : { result: 'saved' };
       }
       case 'save_summary':
         await m.saveSummary(a);

@@ -1,15 +1,16 @@
 /** Progress data and Markdown export (pure). */
 import type { LessonRecord, Meta } from './db';
 import { isSolid, isWeak, type Item } from '../lesson/srs';
-import { TOPICS } from '../lesson/topics';
+import { UNITS } from '../lesson/curriculum';
+import { currentUnit } from '../lesson/memory';
 
 export function progressMarkdown(meta: Meta, items: Item[], lessons: LessonRecord[], now = new Date()): string {
   const out: string[] = [`# German progress — ${now.toISOString().slice(0, 10)}`, ''];
-  out.push(`Lessons: ${lessons.length}. Items learned: ${items.length}. Current topic: ${meta.currentTopic}.`, '');
-  out.push('## Topics', '');
-  for (const t of TOPICS) {
-    const mark = meta.topicsMastered.includes(t.id) ? '[x]' : t.id === meta.currentTopic ? '[ ] ← current' : '[ ]';
-    out.push(`- ${mark} ${t.id}. ${t.title}`);
+  out.push(`Lessons: ${lessons.length}. Items learned: ${items.length}. Next lesson: ${currentUnit(meta)}.`, '');
+  out.push('## Course', '');
+  for (const u of UNITS) {
+    const mark = meta.unitsDone?.includes(u.n) ? '[x]' : u.n === currentUnit(meta) ? '[ ] ← next' : '[ ]';
+    out.push(`- ${mark} Lesson ${u.n}. ${u.title}`);
   }
   const weak = items.filter(isWeak);
   out.push('', '## Weak items', '');
@@ -24,7 +25,7 @@ export function progressMarkdown(meta: Meta, items: Item[], lessons: LessonRecor
   out.push('', '## Lesson history', '');
   if (!lessons.length) out.push('No lessons yet.');
   for (const l of [...lessons].reverse()) {
-    out.push(`### Lesson ${l.number} — ${l.startedAt.slice(0, 10)}${l.short ? ' (short)' : ''}${l.kind === 'consolidation' ? ' (progress check)' : ''}${l.redoOf ? ` (redo of lesson ${l.redoOf.number})` : ''}`);
+    out.push(`### ${l.unit ? `Lesson ${l.unit}` : `Earlier lesson #${l.number}`} — ${l.startedAt.slice(0, 10)}${l.short ? ' (short)' : ''}${l.kind === 'consolidation' ? ' (progress check)' : ''}${l.redoOf ? ` (redo of lesson ${l.redoOf.number})` : ''}`);
     out.push(`Topic ${l.topic}. ${l.results.filter((r) => r.correct).length} right, ${l.results.filter((r) => !r.correct).length} wrong, ${l.itemsAdded.length} new.${l.completed ? '' : ' Ended early.'}`);
     if (l.summary) out.push(`Summary: ${l.summary}`);
     if (l.mainMistake) out.push(`Main mistake: ${l.mainMistake}`);

@@ -1,10 +1,10 @@
 import { shareOrDownload } from '../data/backup';
 import { db } from '../data/db';
 import { label, progressMarkdown } from '../data/report';
-import { advanceTopic, lessonItemIds } from '../lesson/memory';
-import { setPendingRedo } from './lessonView';
+import { UNITS } from '../lesson/curriculum';
+import { currentUnit, finishUnit } from '../lesson/memory';
+import { choosePendingUnit } from './lessonView';
 import { isWeak } from '../lesson/srs';
-import { TOPICS } from '../lesson/topics';
 import { h } from './dom';
 
 export async function progressView(): Promise<HTMLElement> {
@@ -13,21 +13,36 @@ export async function progressView(): Promise<HTMLElement> {
   const lessons = await db.allLessons();
   const weak = items.filter(isWeak);
 
-  const topics = h(
+  const done = meta.unitsDone ?? [];
+  const next = currentUnit(meta);
+  const open = (n: number) => {
+    choosePendingUnit(n);
+    location.hash = '#/';
+  };
+  const course = h(
     'section',
     { class: 'card' },
-    h('h2', {}, `Topics (${meta.topicsMastered.length} of ${TOPICS.length} mastered)`),
-    ...TOPICS.map((t) =>
-      h('div', { class: `topic ${meta.topicsMastered.includes(t.id) ? 'done' : ''} ${t.id === meta.currentTopic ? 'cur' : ''}` }, `${t.id}. ${t.title}`),
+    h('h2', {}, `Lessons (${done.length} of ${UNITS.length} done)`),
+    ...UNITS.map((u) =>
+      h(
+        'details',
+        { class: `topic ${done.includes(u.n) ? 'done' : ''} ${u.n === next ? 'cur' : ''}` },
+        h('summary', {}, `Lesson ${u.n}${done.includes(u.n) ? ' ✓' : ''}`),
+        h('p', {}, u.title),
+        u.words.length
+          ? h('ul', { class: 'items' }, ...u.words.map((w) => h('li', {}, h('span', {}, w.article ? `${w.article} ${w.german}` : w.german), h('span', {}, w.english))))
+          : h('p', { class: 'small' }, 'No new words.'),
+        h('button', { onclick: () => open(u.n) }, `Open lesson ${u.n}`),
+      ),
     ),
-    h('p', { class: 'small' }, 'You move on when a role-play goes without help. To move on yourself:'),
+    h('p', { class: 'small' }, 'A lesson is done when a full lesson reaches its wrap-up, or the role-play goes without help. To move on yourself:'),
     h('button', {
       onclick: async () => {
-        if (!confirm('Mark the current topic as mastered and move on?')) return;
-        await db.putMeta(advanceTopic(await db.getMeta()));
+        if (!confirm(`Mark lesson ${next} as done and move on?`)) return;
+        await db.putMeta(finishUnit(await db.getMeta(), next));
         location.reload();
       },
-    }, 'Mark current topic mastered'),
+    }, `Mark lesson ${next} done`),
   );
 
   const weakCard = h(
@@ -57,19 +72,12 @@ export async function progressView(): Promise<HTMLElement> {
             h(
               'details',
               {},
-              h('summary', {}, `#${l.number} · ${new Date(l.startedAt).toLocaleDateString()}${l.short ? ' · short' : ''}${l.kind === 'consolidation' ? ' · progress check' : ''}${l.redoOf ? ` · redo of #${l.redoOf.number}` : ''} — ✓${l.results.filter((r) => r.correct).length} ✗${l.results.filter((r) => !r.correct).length}`),
+              h('summary', {}, `${l.unit ? `Lesson ${l.unit}` : `Earlier lesson #${l.number}`} · ${new Date(l.startedAt).toLocaleDateString()}${l.short ? ' · short' : ''}${l.kind === 'consolidation' ? ' · progress check' : ''}${l.redoOf ? ` · redo of #${l.redoOf.number}` : ''} — ✓${l.results.filter((r) => r.correct).length} ✗${l.results.filter((r) => !r.correct).length}`),
               l.summary ? h('p', {}, l.summary) : null,
               l.mainMistake ? h('p', {}, `Main mistake: ${l.mainMistake}`) : null,
               l.practiceSentence ? h('p', {}, `Say aloud: ${l.practiceSentence}`) : null,
               l.assessment ? h('p', {}, `Solid: ${l.assessment.solid}. Weak: ${l.assessment.weak}. Repeat: ${l.assessment.repeat}.`) : null,
-              lessonItemIds(l).size
-                ? h('button', {
-                    onclick: () => {
-                      setPendingRedo({ id: l.redoOf?.id ?? l.id, number: l.redoOf?.number ?? l.number });
-                      location.hash = '#/';
-                    },
-                  }, `Practise these ${lessonItemIds(l).size} words again`)
-                : null,
+              l.unit ? h('button', { onclick: () => open(l.unit!) }, `Repeat lesson ${l.unit}`) : null,
             ),
           ),
         )
@@ -87,5 +95,5 @@ export async function progressView(): Promise<HTMLElement> {
     },
   }, 'Export to Markdown');
 
-  return h('main', {}, topics, weakCard, allCard, hist, exportBtn);
+  return h('main', {}, course, weakCard, allCard, hist, exportBtn);
 }

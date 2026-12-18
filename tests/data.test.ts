@@ -137,6 +137,6 @@ describe('saving data', () => {
     expect(md).toContain('## Weak items');
     expect(md).toContain('der Kaffee — coffee');
     expect(md).toContain('Summary: Ordered coffee.');
-    expect(md).toContain('[ ] ← current 1.');
+    expect(md).toContain('[ ] ← next Lesson 1.');
   });
 });

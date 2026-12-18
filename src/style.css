@@ -56,13 +56,10 @@ section.card p, section.card li { color: #d6e0ee; font-size: 15px; line-height: 
 .items li { padding: 8px 0; border-bottom: 1px solid #2a3f5f; display: flex; justify-content: space-between; gap: 10px; }
 .items li span:last-child { color: var(--muted); text-align: right; }
 .topic { padding: 6px 0; }
-.topic.done::before { content: '✓ '; color: var(--go); }
-.topic.cur { color: var(--accent); font-weight: 600; }
+.topic.cur > summary { color: var(--accent); font-weight: 600; }
 details summary { cursor: pointer; padding: 6px 0; }
 .small { font-size: 13px; color: var(--muted); }
 .banner.back { margin: 4px 10px 0; text-decoration: none; color: var(--text); background: #1d4d3a; border-color: #2fa36b; }
-.topic-line { position: relative; color: var(--accent); font-size: 16px; margin-top: -4px; }
-.topic-line.locked { color: var(--muted); }
 .version { text-align: center; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .big.talk { margin-bottom: 20px; background: #3b5bdb; color: #fff; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .big.talk.on { background: #e8590c; }
