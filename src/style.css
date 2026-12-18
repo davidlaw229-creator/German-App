@@ -63,3 +63,4 @@ details summary { cursor: pointer; padding: 6px 0; }
 .banner.back { margin: 4px 10px 0; text-decoration: none; color: var(--text); background: #1d4d3a; border-color: #2fa36b; }
 .topic-line { position: relative; color: var(--accent); font-size: 16px; margin-top: -4px; }
 .topic-line.locked { color: var(--muted); }
+.version { text-align: center; color: var(--muted); font-size: 12px; margin-top: 4px; }

@@ -27,5 +27,26 @@ void render();
 void requestPersistence();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Pick up a new version as soon as it is published: check whenever the app comes back to the screen,
+  // and reload into it, but never in the middle of a lesson.
+  let hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker
+    .register('sw.js', { updateViaCache: 'none' })
+    .then((reg) => {
+      const check = () => void reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check());
+      setInterval(check, 30 * 60_000);
+    })
+    .catch(() => {});
+  let pending = false;
+  const reloadWhenIdle = (): void => {
+    if (lessonRunning()) return void setTimeout(reloadWhenIdle, 10_000);
+    location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return void (hadController = true);
+    if (pending) return;
+    pending = true;
+    reloadWhenIdle();
+  });
 }

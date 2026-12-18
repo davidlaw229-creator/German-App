@@ -57,7 +57,7 @@ function buildUI() {
   const big = h('button', { class: 'big go' }, 'Start');
   const resumeBtn = h('button', { class: 'big go', style: 'display:none' }, 'Resume');
   const banners = h('div', { class: 'stack' });
-  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, h('div', { class: 'row' }, shortChip), resumeBtn, big);
+  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, h('div', { class: 'row' }, shortChip), resumeBtn, big, h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
   return { root, part, partText, partSelect, topicSelect, topicRow, topicText, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners };
 }
 

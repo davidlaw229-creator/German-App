@@ -1,5 +1,5 @@
 // Offline shell. Never touches Google API traffic.
-const CACHE = 'deutsch-v1';
+const CACHE = 'deutsch-v2';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './mic-worklet.js'])).then(() => self.skipWaiting()));
 });
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode === 'navigate') {
     // Network first so updates arrive; cached copy when offline.
     e.respondWith(
-      fetch(e.request)
+      fetch(e.request, { cache: 'no-store' })
         .then((r) => {
           const copy = r.clone();
           caches.open(CACHE).then((c) => c.put('./index.html', copy));
