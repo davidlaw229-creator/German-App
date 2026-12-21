@@ -120,12 +120,17 @@ export class LessonController {
     }
   }
 
-  /** Start this same lesson again from the beginning (same number, same topic, same length). */
+  /**
+   * Start this same lesson again from the beginning (same number, same topic, same length).
+   * A real attempt is kept in the history; a false start is dropped.
+   */
   async restart(): Promise<void> {
     const short = this.plan?.short ?? false;
-    const choice: StartChoice = { topic: this.lesson?.topic, redoOf: this.lesson?.redoOf?.id };
+    const l = this.lesson;
+    const real = !!l && (l.results.length > 0 || l.itemsAdded.length > 0 || (this.clock?.elapsedMs ?? 0) >= 3 * 60_000);
+    const choice: StartChoice = real ? { redoOf: l!.redoOf?.id ?? l!.id } : { topic: l?.topic, redoOf: l?.redoOf?.id };
     void this.audio.ctx?.resume(); // while still inside the tap, for iOS
-    await this.end(true); // this attempt is dropped; words already learnt stay learnt
+    await this.end(!real);
     await this.start(short, choice);
   }
 
@@ -144,12 +149,14 @@ export class LessonController {
     await this.finishAbandoned();
     await tidyLessons(); // numbers stay 1, 2, 3… with no false starts in between
     const meta = await db.getMeta();
-    const redoSource = choice.redoOf ? await db.getLesson(choice.redoOf) : undefined;
-    const number = meta.lessonCount + 1;
+    // A repeat always points at the original lesson and keeps its number.
+    let redoSource = choice.redoOf ? await db.getLesson(choice.redoOf) : undefined;
+    if (redoSource?.redoOf) redoSource = (await db.getLesson(redoSource.redoOf.id)) ?? redoSource;
+    const number = redoSource ? redoSource.number : meta.lessonCount + 1;
     // Redo lessons don't count towards the every-seventh progress check.
     const fullNumber = short || redoSource ? null : meta.fullLessonCount + 1;
     this.plan = buildPlan(number, fullNumber ?? 0, short, !!redoSource, (await db.allItems()).length);
-    await db.putMeta({ ...meta, lessonCount: number, fullLessonCount: fullNumber ?? meta.fullLessonCount });
+    await db.putMeta({ ...meta, lessonCount: redoSource ? meta.lessonCount : number, fullLessonCount: fullNumber ?? meta.fullLessonCount });
     this.lesson = {
       id: crypto.randomUUID(),
       number,
@@ -341,8 +348,12 @@ export class LessonController {
   }
 
   private async context() {
-    const src = this.lesson?.redoOf ? await db.getLesson(this.lesson.redoOf.id) : undefined;
-    return buildContext(new Date(), src ? lessonItemIds(src) : undefined);
+    const srcId = this.lesson?.redoOf?.id;
+    if (!srcId) return buildContext(new Date());
+    // Words from the original lesson and every earlier go at it.
+    const ids = new Set<string>();
+    for (const l of await db.allLessons()) if (l.id === srcId || l.redoOf?.id === srcId) lessonItemIds(l).forEach((i) => ids.add(i));
+    return buildContext(new Date(), ids.size ? ids : undefined);
   }
 
   // ---------- controls ----------

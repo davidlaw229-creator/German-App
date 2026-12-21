@@ -24,19 +24,31 @@ export function planTidy(lessons: LessonRecord[], keepId?: string): TidyPlan {
   const sorted = [...lessons].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const remove = sorted.filter((l) => l.id !== keepId && isFalseStart(l)).map((l) => l.id);
   const kept = sorted.filter((l) => !remove.includes(l.id));
+  const keptIds = new Set(kept.map((l) => l.id));
+  // Only original lessons get new numbers; a repeat (another go at a lesson) keeps that lesson's number.
+  const byId = new Map(kept.map((l) => [l.id, l]));
+  const rootOf = (l: LessonRecord): LessonRecord => {
+    let r = l;
+    for (let i = 0; i < 20 && r.redoOf && keptIds.has(r.redoOf.id); i++) r = byId.get(r.redoOf.id)!;
+    return r;
+  };
+  const isRepeat = (l: LessonRecord) => rootOf(l) !== l;
   const numberOf = new Map<string, number>();
-  kept.forEach((l, i) => numberOf.set(l.id, i + 1));
+  let n = 0;
+  for (const l of kept) if (!isRepeat(l)) numberOf.set(l.id, ++n);
   let full = 0;
   const changed: LessonRecord[] = [];
   for (const l of kept) {
-    const number = numberOf.get(l.id)!;
-    const fullNumber = !l.short && !l.redoOf ? ++full : null;
-    const redoOf = l.redoOf && numberOf.has(l.redoOf.id) ? { id: l.redoOf.id, number: numberOf.get(l.redoOf.id)! } : l.redoOf;
-    if (number !== l.number || fullNumber !== (l.fullNumber ?? null) || redoOf?.number !== l.redoOf?.number) {
+    const repeat = isRepeat(l);
+    const root = rootOf(l);
+    const number = numberOf.get(root.id)!;
+    const fullNumber = !l.short && !repeat ? ++full : null;
+    const redoOf = repeat ? { id: root.id, number } : undefined;
+    if (number !== l.number || fullNumber !== (l.fullNumber ?? null) || redoOf?.id !== l.redoOf?.id || redoOf?.number !== l.redoOf?.number) {
       changed.push({ ...l, number, fullNumber, redoOf });
     }
   }
-  return { remove, changed, lessonCount: kept.length, fullLessonCount: full };
+  return { remove, changed, lessonCount: n, fullLessonCount: full };
 }
 
 export async function tidyLessons(keepId?: string): Promise<void> {

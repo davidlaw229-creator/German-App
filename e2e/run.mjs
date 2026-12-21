@@ -177,7 +177,7 @@ sockets.at(-1).sent[0].setup.systemInstruction.parts[0].text.includes('Lesson nu
 (sockets.at(-1).sent.find((m) => m.realtimeInput?.text)?.realtimeInput.text ?? '').includes('starts now with: New material') ? ok('restarted lesson begins at the start') : fail('restart did not begin at the start');
 (await page.textContent('button.big.stop')) === 'End' ? ok('new lesson running after Restart') : fail('not running after restart');
 const lessonCount = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('german-tutor'); r.onsuccess = () => { const q = r.result.transaction('lessons').objectStore('lessons').getAll(); q.onsuccess = () => res(q.result.length); }; }));
-lessonCount === 2 ? ok('restart replaced the attempt (no extra lesson)') : fail(`lessons ${lessonCount}`);
+lessonCount === 3 ? ok('restart kept the real attempt as lesson 2 and started lesson 2 again') : fail(`lessons ${lessonCount}`);
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(300);
@@ -210,7 +210,7 @@ const d1 = page.locator('details', { has: page.locator('summary', { hasText: '#1
 await d1.locator('summary').click();
 await d1.locator('button:has-text("words again")').click();
 await page.waitForTimeout(300);
-(await page.textContent('.part > span')).startsWith('Repeat Lesson 1') ? ok('Progress → repeat shows in the top-left title') : fail(`title ${await page.textContent('.part > span')}`);
+(await page.textContent('.part > span')).startsWith('Lesson 1 (again)') ? ok('Progress → repeat shows in the top-left title') : fail(`title ${await page.textContent('.part > span')}`);
 
 n0 = sockets.length;
 await page.waitForTimeout(1100);
@@ -271,6 +271,12 @@ await page.waitForTimeout(500);
 hs.sent.slice(n3).some(loud) && !(await page.isVisible('button.big.talk')) && sockets.at(-1) === hs ? ok('switch to hands-free mid-lesson without reconnecting') : fail('mid-lesson switch failed');
 await page.waitForTimeout(1100);
 await page.click('button.big.stop');
+
+// After a repeat ends, the title moves back to the next lesson; every lesson is listed in order
+await page.waitForTimeout(1200);
+(await page.textContent('.part > span')).startsWith('Lesson 3') ? ok('after a lesson, title goes to the next lesson (3)') : fail(`title after end ${await page.textContent('.part > span')}`);
+const list = await page.locator('.part > select option').allTextContents();
+list.length === 3 && list[0].startsWith('Lesson 1 ·') && list[1].startsWith('Lesson 2 ·') && list[2].startsWith('Lesson 3 · next') ? ok(`lesson list in order: ${list.join(' | ')}`) : fail(`list ${list.join(' | ')}`);
 
 // key appears nowhere except localStorage
 const hosts = [...new Set(requests.map((u) => new URL(u).host))];

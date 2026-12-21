@@ -5,7 +5,6 @@ import { getApiKey, getSettings, saveSettings } from '../data/settings';
 import { LessonController, type Snapshot } from '../lesson/controller';
 import { formatClock } from '../lesson/plan';
 import { TOPICS } from '../lesson/topics';
-import { lessonItemIds } from '../lesson/memory';
 import { h } from './dom';
 import { tidyLessons } from '../data/tidy';
 import { backupNow } from './settingsView';
@@ -122,6 +121,8 @@ export function lessonRunning(): boolean {
   return s === 'live' || s === 'reconnecting' || s === 'connecting' || s === 'ending' || s === 'paused';
 }
 
+let lessonJustEnded = false;
+
 async function refreshIdleExtras(): Promise<void> {
   const u = ui!;
   if (lessonRunning()) return;
@@ -156,22 +157,21 @@ async function refreshIdleExtras(): Promise<void> {
   u.topicRow.style.display = '';
   u.controls.style.display = 'none'; // lesson buttons appear once a lesson starts
   syncTalkMode(false);
-  const keepLesson = pendingRedo ? `r:${pendingRedo.id}` : u.partSelect.value.startsWith('r:') ? u.partSelect.value : '';
-  const keepTopic = u.topicSelect.value;
-  const past = (await db.allLessons()).filter((l) => !l.redoOf && lessonItemIds(l).size > 0); // Lesson 1 first
-  const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  // After a lesson the choice goes back to the next lesson, so finishing lesson 1 moves you on to lesson 2.
+  const keepLesson = pendingRedo ? `r:${pendingRedo.id}` : lessonJustEnded ? '' : u.partSelect.value.startsWith('r:') ? u.partSelect.value : '';
+  const keepTopic = lessonJustEnded ? '' : u.topicSelect.value;
+  lessonJustEnded = false;
+  // Every lesson done so far (tap one to do it again), then the next one, in order: 1, 2, 3…
+  const all = await db.allLessons();
+  const past = all.filter((l) => !l.redoOf);
+  const goes = (id: string) => all.filter((l) => l.id === id || l.redoOf?.id === id).length;
   u.partText.dataset.currentTopic = String(meta.currentTopic);
   u.partSelect.replaceChildren(
-    ...([
-      h('option', { value: '' }, `▶ Next: lesson ${nextNo}`),
-      past.length
-        ? h(
-            'optgroup',
-            { label: 'Repeat a past lesson (same words)' },
-            ...past.map((l) => h('option', { value: `r:${l.id}`, 'data-topic': String(l.topic) }, `Lesson ${l.number} · ${date(l.startedAt)} · ${short(TOPICS[l.topic - 1].title)}`)),
-          )
-        : null,
-    ] as (Node | null)[]).filter((x): x is Node => !!x),
+    ...past.map((l) => {
+      const n = goes(l.id);
+      return h('option', { value: `r:${l.id}`, 'data-topic': String(l.topic) }, `Lesson ${l.number} · ${short(TOPICS[l.topic - 1].title)} · ✓ done${n > 1 ? ` ${n}×` : ''}`);
+    }),
+    h('option', { value: '' }, `Lesson ${nextNo} · next ▶`),
   );
   u.topicSelect.replaceChildren(
     h('option', { value: '' }, `Next topic: ${meta.currentTopic}. ${short(TOPICS[meta.currentTopic - 1].title)}`),
@@ -224,6 +224,7 @@ function render(s: Snapshot): void {
   u.msg.textContent = s.message;
   u.msg.className = `msg ${s.state === 'error' ? 'err' : ''}`;
   if (s.state === 'ended' || s.state === 'error') {
+    if (s.state === 'ended') lessonJustEnded = true;
     u.sub.replaceChildren();
     void refreshIdleExtras();
   }
@@ -257,7 +258,7 @@ function syncTitle(): void {
   const lv = u.partSelect.value;
   const repeat = lv.startsWith('r:');
   const opt = u.partSelect.selectedOptions[0];
-  u.partText.textContent = `${repeat ? `Repeat ${opt?.textContent?.split(' · ')[0] ?? 'lesson'}` : (u.partText.dataset.next ?? 'Lesson')} ▾`;
+  u.partText.textContent = `${repeat ? `${opt?.textContent?.split(' · ')[0] ?? 'Lesson'} (again)` : (u.partText.dataset.next ?? 'Lesson')} ▾`;
   const tv = u.topicSelect.value;
   const topicId = repeat ? Number(opt?.dataset.topic ?? 1) : tv.startsWith('t:') ? Number(tv.slice(2)) : Number(u.partText.dataset.currentTopic ?? 1);
   u.topicText.textContent = `Topic ${topicId}: ${short(TOPICS[topicId - 1].title)}${repeat ? '' : ' ▾'}`;

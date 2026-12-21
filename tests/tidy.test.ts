@@ -25,11 +25,12 @@ describe('lesson numbers stay in order', () => {
     const p = planTidy([l('a', 1, 20), l('b', 2, 0, { endedAt: undefined })], 'b');
     expect(p.remove).toEqual([]);
   });
-  it('a repeat points at the renumbered lesson and does not count as a full lesson', () => {
-    const p = planTidy([l('f', 1, 1), l('a', 2, 20, learnt), l('r', 3, 20, { ...learnt, redoOf: { id: 'a', number: 2 } })]);
+  it('doing a lesson again keeps its number, so the next lesson is still 2', () => {
+    const p = planTidy([l('f', 1, 1), l('a', 2, 20, learnt), l('r', 3, 20, { ...learnt, redoOf: { id: 'a', number: 2 } }), l('r2', 4, 20, { redoOf: { id: 'r', number: 3 } })]);
     const r = p.changed.find((x) => x.id === 'r')!;
-    expect(r.redoOf).toEqual({ id: 'a', number: 1 });
-    expect(r.fullNumber).toBeNull();
+    expect(r).toMatchObject({ number: 1, redoOf: { id: 'a', number: 1 }, fullNumber: null });
+    expect(p.changed.find((x) => x.id === 'r2')).toMatchObject({ number: 1, redoOf: { id: 'a', number: 1 } });
+    expect(p.lessonCount).toBe(1);
     expect(p.fullLessonCount).toBe(1);
   });
 });
