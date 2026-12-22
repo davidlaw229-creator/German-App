@@ -1,6 +1,7 @@
 import { MODEL } from '../config';
 import { makeBackup, markBackedUp, parseBackup, restoreBackup, shareOrDownload } from '../data/backup';
 import { db, requestPersistence } from '../data/db';
+import { disableNotify, enableNotify, notifyOn, notifySupported } from './notify';
 import { deleteApiKey, getApiKey, getSettings, saveSettings, setApiKey } from '../data/settings';
 import { listMicrophones } from '../audio/engine';
 import { h } from './dom';
@@ -76,6 +77,17 @@ export async function settingsView(): Promise<HTMLElement> {
   await fillMics();
   const voice = h('input', { type: 'text', value: s.voiceName, placeholder: 'Default voice', autocapitalize: 'off' }) as HTMLInputElement;
   voice.addEventListener('change', () => saveSettings({ ...getSettings(), voiceName: voice.value.trim() }));
+  const notifyBox = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  notifyBox.checked = notifyOn();
+  const notifyNote = h('p', { class: 'small' }, notifySupported() ? 'A notification after each lesson with its new words and the ones to practise.' : 'On iPhone, notifications work once the app is added to the Home Screen and opened from there.');
+  notifyBox.disabled = !notifySupported();
+  notifyBox.addEventListener('change', async () => {
+    if (notifyBox.checked) {
+      notifyBox.checked = await enableNotify();
+      if (!notifyBox.checked) notifyNote.textContent = 'Notifications are blocked. Allow them in the iPhone Settings app → Notifications → Deutsch, then try again.';
+    } else disableNotify();
+  });
+  const notifyCard = h('section', { class: 'card stack' }, h('h2', {}, 'Notifications'), h('label', { class: 'row' }, notifyBox, h('span', {}, '🔔 Words to learn after each lesson')), notifyNote);
   const audioCard = h(
     'section',
     { class: 'card stack' },
@@ -131,5 +143,5 @@ export async function settingsView(): Promise<HTMLElement> {
   );
 
   const about = h('section', { class: 'card' }, h('h2', {}, 'About'), h('p', { class: 'small' }, `Model: ${MODEL}. No analytics, no third-party scripts. Data stays on this phone.`));
-  return h('main', {}, keyCard, audioCard, dataCard, about);
+  return h('main', {}, keyCard, audioCard, notifyCard, dataCard, about);
 }

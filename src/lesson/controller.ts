@@ -11,6 +11,8 @@ import { hasRealWords, isConfused, isRepeatRequest, pickGermanPhrase, untaughtGe
 import { buildContext, factualSummary, LessonMemory, lessonItemIds } from './memory';
 import { buildPlan, type LessonPlan } from './plan';
 import { tidyLessons } from '../data/tidy';
+import { ITEMS_CHANGED } from '../ui/vocab';
+import { notifyLessonDone } from '../ui/notify';
 import { appMsg, buildSystemPrompt, partDescription } from './prompt';
 import { TOOL_DECLARATIONS } from './tools';
 
@@ -436,6 +438,10 @@ export class LessonController {
     }
     await db.clearResume();
     await tidyLessons();
+    if (!trivial) {
+      const saved = await db.getLesson(lesson.id); // number may have been tidied
+      void notifyLessonDone(saved ?? lesson, items);
+    }
     this.lesson = null;
     this.clock = null;
     this.slower = false;
@@ -495,11 +501,13 @@ export class LessonController {
         }
         const r = await m.recordResult({ item: String(a.item ?? ''), correct: !!a.correct, said: a.said, english: a.english });
         this.showPhrase(r.item.article ? `${r.item.article} ${r.item.german}` : r.item.german, r.item.english);
+        window.dispatchEvent(new Event(ITEMS_CHANGED));
         return { result: 'saved', created_new_item: r.created };
       }
       case 'add_item': {
         const r = await m.addItem({ german: String(a.german ?? ''), english: String(a.english ?? ''), article: a.article, plural: a.plural, topic: a.topic });
         this.showPhrase(r.item.article ? `${r.item.article} ${r.item.german}` : r.item.german, r.item.english);
+        window.dispatchEvent(new Event(ITEMS_CHANGED));
         return { result: r.existed ? 'already known; not added again' : 'saved' };
       }
       case 'show_phrase':

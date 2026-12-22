@@ -7,6 +7,8 @@ import { formatClock } from '../lesson/plan';
 import { TOPICS } from '../lesson/topics';
 import { h } from './dom';
 import { tidyLessons } from '../data/tidy';
+import { vocabWidget } from './vocab';
+import { enableNotify, notifyAsked, notifySupported, notificationText, wordsToLearn } from './notify';
 import { backupNow } from './settingsView';
 
 let controller: LessonController | null = null;
@@ -78,7 +80,7 @@ function buildUI() {
   const talkMode = h('div', { class: 'talkmode', role: 'group', 'aria-label': 'How I talk' }, modeBtn('handsfree', '🎙 Hands-free'), modeBtn('hold', '✋ Hold to talk'));
   const resumeBtn = h('button', { class: 'big go', style: 'display:none' }, 'Resume');
   const banners = h('div', { class: 'stack' });
-  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, talkMode, h('div', { class: 'row' }, shortChip), resumeBtn, talkBtn, big, h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
+  const root = h('div', { class: 'lesson' }, banners, h('div', { class: 'top' }, part, clock), topicRow, sub, level, phrase, transcript, msg, controls, talkMode, h('div', { class: 'row' }, shortChip), resumeBtn, talkBtn, big, vocabWidget(), h('div', { class: 'version' }, `Version: ${typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}`));
   return { root, part, partText, partSelect, topicSelect, topicRow, topicText, clock, sub, level, de, en, transcript, controls, shortBox, shortChip, msg, big, resumeBtn, banners, talkBtn, talkMode };
 }
 
@@ -136,6 +138,31 @@ async function refreshIdleExtras(): Promise<void> {
   await tidyLessons(resume?.lessonId);
   const meta = await db.getMeta();
   const items = await db.allItems();
+  // Straight after a lesson: the words to learn from it.
+  if (lessonJustEnded) {
+    const last = (await db.allLessons()).filter((l) => l.endedAt).at(-1);
+    const t = last && notificationText(last.number, wordsToLearn(last, items));
+    if (t) u.banners.append(h('div', { class: 'banner words' }, h('b', {}, t.title), ...t.body.split('\n').map((line) => h('div', {}, line))));
+  }
+  // Offer the phone notification once.
+  if (!notifyAsked()) {
+    if (notifySupported()) {
+      const b: HTMLElement = h(
+        'div',
+        { class: 'banner' },
+        '🔔 Get the words to learn as a phone notification after each lesson. ',
+        h('button', {
+          onclick: async () => {
+            const on = await enableNotify();
+            b.replaceChildren(on ? '🔔 Done: you will get a notification after each lesson.' : 'Notifications are off. You can turn them on in Settings.');
+          },
+        }, 'Turn on'),
+      );
+      u.banners.append(b);
+    } else if (/iPhone|iPad/.test(navigator.userAgent) && !(navigator as Navigator & { standalone?: boolean }).standalone) {
+      u.banners.append(h('div', { class: 'banner' }, '🔔 For a notification with your words after each lesson, add this app to your Home Screen (Share → Add to Home Screen) and open it from there.'));
+    }
+  }
   const now = new Date();
   if (backupReminderDue(meta, items.length > 0, now, BACKUP_REMINDER_DAYS)) {
     const b = h(
@@ -157,6 +184,7 @@ async function refreshIdleExtras(): Promise<void> {
   u.topicRow.style.display = '';
   u.controls.style.display = 'none'; // lesson buttons appear once a lesson starts
   syncTalkMode(false);
+  u.clock.textContent = u.shortBox.checked ? '10:00' : '30:00'; // not the last lesson's time
   // After a lesson the choice goes back to the next lesson, so finishing lesson 1 moves you on to lesson 2.
   const keepLesson = pendingRedo ? `r:${pendingRedo.id}` : lessonJustEnded ? '' : u.partSelect.value.startsWith('r:') ? u.partSelect.value : '';
   const keepTopic = lessonJustEnded ? '' : u.topicSelect.value;

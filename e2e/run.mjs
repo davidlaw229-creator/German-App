@@ -9,7 +9,16 @@ const fail = (m) => { console.error('FAIL:', m); process.exitCode = 1; };
 const ok = (m) => console.log('ok -', m);
 
 const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: ['microphone'] });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: ['microphone', 'notifications'] });
+// Record phone notifications (the test server is plain http, so stand in for the service worker).
+await ctx.addInitScript(() => {
+  window.__notes = [];
+  // Headless Chromium always answers "denied"; act like a phone that has not been asked yet.
+  let perm = localStorage.getItem('__perm') ?? 'default';
+  Object.defineProperty(Notification, 'permission', { get: () => perm });
+  Notification.requestPermission = () => { perm = 'granted'; localStorage.setItem('__perm', perm); return Promise.resolve(perm); };
+  Object.defineProperty(ServiceWorkerContainer.prototype, 'ready', { get: () => Promise.resolve({ showNotification: (title, o) => { window.__notes.push({ title, body: o.body }); return Promise.resolve(); } }) });
+});
 const page = await ctx.newPage();
 page.on('console', (m) => log.push(`[${m.type()}] ${m.text()}`));
 page.on('pageerror', (e) => fail(`page error: ${e.message}`));
@@ -51,6 +60,10 @@ await page.screenshot({ path: 'e2e/02-settings.png', fullPage: true });
 // Lesson
 await page.click('nav >> text=Lesson');
 await page.waitForTimeout(1100);
+(await page.isVisible('text=Get the words to learn as a phone notification')) ? ok('front page offers lesson notifications') : fail('no notification offer');
+await page.click('.banner button:has-text("Turn on")');
+await page.waitForTimeout(300);
+(await page.textContent('.stack')).includes('you will get a notification') ? ok('notifications turned on with one tap') : fail('turn on failed');
 await page.click('button.big:has-text("Start")');
 await page.waitForFunction(() => document.querySelector('button.big.stop')?.textContent === 'End', null, { timeout: 5000 });
 ok('lesson started');
@@ -93,6 +106,30 @@ await page.waitForTimeout(400);
 const nr = s1.sent.find((m) => m.toolResponse?.functionResponses[0].id === 'n1')?.toolResponse.functionResponses[0].response;
 nr?.result === 'not saved' ? ok('noise not recorded as an answer') : fail(`noise response ${JSON.stringify(nr)}`);
 s1.ws.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+
+// My words: floating list, opens, updates live, drags, remembers where it was, closes
+await page.click('.vocab-fab');
+await page.waitForTimeout(300);
+(await page.isVisible('.vocab-panel')) && (await page.textContent('.vocab-list')).includes('Guten Tag') ? ok('word list opens and shows learnt words') : fail(`word list ${await page.textContent('.vocab-list')}`);
+s1.ws.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'v1', name: 'add_item', args: { german: 'Wasser', english: 'water', article: 'das' } }] } }));
+await page.waitForTimeout(500);
+(await page.textContent('.vocab-list')).includes('das Wasser') ? ok('new word appears in the open list at once') : fail('list not updated live');
+const b0 = await page.locator('.vocab-panel').boundingBox();
+const hb = await page.locator('.vocab-head b').boundingBox();
+await page.mouse.move(hb.x + 5, hb.y + 5);
+await page.mouse.down();
+await page.mouse.move(hb.x - 60, hb.y + 200, { steps: 8 });
+await page.mouse.up();
+const b1 = await page.locator('.vocab-panel').boundingBox();
+Math.abs(b1.x - b0.x) > 40 && Math.abs(b1.y - b0.y) > 150 ? ok('word list can be dragged around') : fail(`drag ${JSON.stringify(b0)} -> ${JSON.stringify(b1)}`);
+await page.screenshot({ path: 'e2e/08-words.png' });
+await page.click('.vocab-close');
+(await page.isVisible('.vocab-panel')) ? fail('list did not close') : ok('word list closes');
+await page.click('.vocab-fab');
+await page.waitForTimeout(300);
+const b2 = await page.locator('.vocab-panel').boundingBox();
+Math.abs(b2.x - b1.x) < 3 && Math.abs(b2.y - b1.y) < 3 ? ok('reopens where it was left') : fail('position not remembered');
+await page.click('.vocab-close');
 
 // button: Slower
 await page.click('button[data-action=slower]');
@@ -140,6 +177,12 @@ await page.waitForTimeout(1100);
 await page.click('button.big.stop');
 await page.waitForTimeout(500);
 (await page.textContent('.msg')).includes('Lesson saved') ? ok('lesson saved at end') : fail(`end msg ${await page.textContent('.msg')}`);
+const notes = await page.evaluate(() => window.__notes);
+notes.length === 1 && notes[0].title === 'Lesson 1 done — words to learn' && notes[0].body.includes('New: Guten Tag – Good day') && notes[0].body.includes('das Wasser – water')
+  ? ok(`phone notification after the lesson: "${notes[0].title} / ${notes[0].body.replace(/\n/g, ' / ')}"`)
+  : fail(`notifications ${JSON.stringify(notes)}`);
+(await page.textContent('.banner.words')).includes('Guten Tag') ? ok('words to learn also shown on the front page') : fail('no words card');
+await page.screenshot({ path: 'e2e/09-after-lesson.png' });
 
 // Progress page
 await page.click('text=Progress');

@@ -47,3 +47,19 @@ describe('untaught German words', () => {
     expect(untaughtGerman('Good, you said it well, try again please', known)).toEqual([]);
   });
 });
+
+import { notificationText, wordsToLearn } from '../src/ui/notify';
+
+describe('words to learn after a lesson', () => {
+  const item = (id: string, german: string, english: string, article?: string) => ({ id, german, english, article, topic: 1, kind: 'word' as const, right: 0, wrong: 0, streak: 0, intervalDays: 0, due: '', createdAt: '' });
+  it('lists new words and the ones he got wrong, once each', () => {
+    const items = [item('a', 'Guten Tag', 'good day'), item('b', 'Wasser', 'water', 'das'), item('c', 'Danke', 'thanks')];
+    const lesson: any = { number: 3, itemsAdded: ['b'], results: [{ itemId: 'c', correct: false }, { itemId: 'c', correct: false }, { itemId: 'a', correct: true }, { itemId: 'b', correct: false }] };
+    const t = notificationText(3, wordsToLearn(lesson, items))!;
+    expect(t.title).toBe('Lesson 3 done — words to learn');
+    expect(t.body).toBe('New: das Wasser – water\nPractise: Danke – thanks');
+  });
+  it('no notification when nothing was learnt', () => {
+    expect(notificationText(1, { fresh: [], missed: [] })).toBeNull();
+  });
+});

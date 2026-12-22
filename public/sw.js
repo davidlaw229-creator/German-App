@@ -38,3 +38,14 @@ self.addEventListener('fetch', (e) => {
     ),
   );
 });
+
+// Tapping the "words to learn" notification opens the app.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const w = list.find((c) => 'focus' in c);
+      return w ? w.focus() : self.clients.openWindow('./');
+    }),
+  );
+});
