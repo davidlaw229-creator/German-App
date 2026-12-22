@@ -29,6 +29,8 @@ export interface LiveCallbacks {
   onInputText(chunk: string): void;
   onOutputText(chunk: string): void;
   onToolCall(calls: FunctionCall[]): Promise<{ id: string; name: string; response: Record<string, unknown> }[]>;
+  /** Called the moment tool calls arrive, before they wait their turn in the queue. */
+  onToolCallArrived?(calls: FunctionCall[]): void;
   onStatus(s: LiveStatus, detail?: string): void;
   /** Resumption failed repeatedly: the caller must start a fresh session from saved lesson state. */
   onNeedFreshSession(): void;
@@ -226,6 +228,7 @@ export class LiveSession {
     }
     if (msg.toolCall?.functionCalls?.length) {
       const calls: FunctionCall[] = msg.toolCall.functionCalls.map((c: any) => ({ id: c.id, name: c.name, args: c.args ?? {} }));
+      this.cb.onToolCallArrived?.(calls);
       // Strictly one after another: a record_result must see the add_item that preceded it.
       this.toolQueue = this.toolQueue
         .then(() => this.cb.onToolCall(calls))

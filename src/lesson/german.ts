@@ -45,3 +45,23 @@ export function isRepeatRequest(text: string): boolean {
   const t = text.toLowerCase().replace(/[’']/g, "'");
   return /\b(go over (it|that|this|them)|go through (it|that) again|say (it|that) again|repeat (it|that|please)|one more time|what was that( word)?|what's that word|which word|explain (it|that|again)|can you explain|noch (ein)?mal)\b/.test(t) || /תחזור|עוד פעם|תסביר/.test(t);
 }
+
+/** Did the learner say actual words (not just a noise, "hmm" or nothing)? */
+export function hasRealWords(text: string): boolean {
+  const words = text.toLowerCase().match(/[a-zäöüß\u0590-\u05ff]{2,}/g) ?? [];
+  return words.some((w) => !/^(h+m+|m+h*|u+h+|u+m+|a+h+|e+h+|o+h+|e+r+m*)$/.test(w));
+}
+
+/**
+ * German words in a tutor turn that are in none of David's learnt items. Only words that are
+ * clearly German count (umlaut/ß, or a common German word), so English is never flagged.
+ */
+export function untaughtGerman(turn: string, knownPhrases: string[]): string[] {
+  const known = new Set(knownPhrases.flatMap((p) => p.toLowerCase().match(/[a-zäöüß]+/g) ?? []));
+  const out: string[] = [];
+  for (const w of turn.toLowerCase().match(/[a-zäöüß]+/g) ?? []) {
+    if (w.length < 2 || known.has(w) || out.includes(w) || EN_WORDS.has(w)) continue;
+    if (/[äöüß]/.test(w) || DE_WORDS.has(w)) out.push(w);
+  }
+  return out;
+}

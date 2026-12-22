@@ -86,6 +86,13 @@ toolResps.join() === 'a1,r1' ? ok('tool calls answered') : fail(`tool responses 
 const items = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('german-tutor'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => res(q.result); }; }));
 items.length === 1 && items[0].wrong === 1 ? ok('item saved with miss') : fail(`items ${JSON.stringify(items)}`);
 await page.screenshot({ path: 'e2e/03-lesson.png' });
+// a noise after the tutor's turn is not an answer
+s1.ws.send(JSON.stringify({ serverContent: { inputTranscription: { text: ' hmm ' } } }));
+s1.ws.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'n1', name: 'record_result', args: { item: 'Guten Tag', correct: true, said: '' } }] } }));
+await page.waitForTimeout(400);
+const nr = s1.sent.find((m) => m.toolResponse?.functionResponses[0].id === 'n1')?.toolResponse.functionResponses[0].response;
+nr?.result === 'not saved' ? ok('noise not recorded as an answer') : fail(`noise response ${JSON.stringify(nr)}`);
+s1.ws.send(JSON.stringify({ serverContent: { turnComplete: true } }));
 
 // button: Slower
 await page.click('button[data-action=slower]');

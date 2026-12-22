@@ -76,9 +76,15 @@ const APP_RULES = `HOW THIS APP WORKS
   say plainly what you heard, give him the correct version, and move on. Do not keep
   pressing the same point: after two failed tries at one item, give the answer, record
   it as wrong, move to something else, and come back to it later.
-- Use only German words he already knows (the app's items) or the phrase you are teaching
-  right now. Any other German word must get its English meaning straight after it. No
-  grammar jargon without a plain-English explanation.
+- Use only German words he already knows (the "Words David has learnt" list below) or the
+  phrase you are teaching right now. Any other German word must get its English meaning
+  straight after it. No grammar jargon without a plain-English explanation.
+- Teach at most three new words or short phrases in a part, one at a time. Call add_item the
+  moment you teach each one, before using it in sentences. In review, role-play and
+  conversation teach nothing new: build every German sentence only from learnt words. If a
+  scene needs a word he hasn't learnt, teach it first (and call add_item) or say it in English.
+- If the app tells you that you used words he hasn't learnt, give their English meaning at
+  once, briefly, and keep to learnt words afterwards.
 - When he asks you to go over something ("go over that", "say it again", "what was that
   word?", "explain", "noch einmal"), always do it, at once: repeat the German slowly, word
   by word, with the English meaning of each word, then ask him to say it. Never skip
@@ -136,6 +142,11 @@ export function buildSystemPrompt(p: PromptInput): string {
   if (p.redoOf) lines.push(`- David chose to redo lesson ${p.redoOf}: go through the same words again from the start (listed below as review items). Teach no other new words.`);
 
   lines.push('', 'DATA FROM THE APP (the only source of truth about past lessons)');
+  lines.push(
+    p.ctx.known.length
+      ? `- Words David has learnt (use only these in German, plus what you are teaching now): ${p.ctx.known.map((i) => (i.article ? `${i.article} ${i.german}` : i.german)).join('; ')}.`
+      : '- Words David has learnt: none yet. Every German word is new to him.',
+  );
   if (!p.ctx.hasHistory) {
     lines.push('- There is no history: this is David\'s first lesson and nothing has been covered yet. Say so if relevant. Do not pretend to remember anything.');
   } else {
@@ -169,6 +180,9 @@ export function buildSystemPrompt(p: PromptInput): string {
 
 /** App → model messages. */
 export const appMsg = {
+  unknownWords(words: string[]): string {
+    return `[APP] You just used German that David has not learnt: ${words.join(', ')}. Give the English meaning of each now, briefly, then keep to words he knows (or teach a word properly with add_item first).`;
+  },
   start(plan: LessonPlan, hasHistory: boolean): string {
     const first = plan.parts[0];
     return `[APP] The lesson starts now with: ${first.label}. ${partDescription(first, plan)} Greet David in one short sentence${hasHistory ? '' : ', say this is the first lesson'}, then begin.`;

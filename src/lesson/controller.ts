@@ -7,7 +7,7 @@ import { db, type LessonRecord, type ResumeState, type TranscriptLine } from '..
 import { getApiKey, getSettings, saveSettings } from '../data/settings';
 import { LiveError, LiveSession, type FunctionCall } from '../live/client';
 import { LessonClock, type ClockEvent } from './clock';
-import { isConfused, isRepeatRequest, pickGermanPhrase } from './german';
+import { hasRealWords, isConfused, isRepeatRequest, pickGermanPhrase, untaughtGerman } from './german';
 import { buildContext, factualSummary, LessonMemory, lessonItemIds } from './memory';
 import { buildPlan, type LessonPlan } from './plan';
 import { tidyLessons } from '../data/tidy';
@@ -53,6 +53,12 @@ export class LessonController {
   private wakeLock: WakeLockSentinel | null = null;
   private lines: TranscriptLine[] = [];
   private curYou: TranscriptLine | null = null;
+  /** what David said since the tutor's last finished turn ('' once the tutor has answered) */
+  private lastYou = '';
+  /** input transcription works on this connection (so the noise check can be trusted) */
+  private heardTranscripts = false;
+  private lastUnknownWarn = 0;
+  private heardAtCall = new Map<string, boolean>();
   private curTutor: TranscriptLine | null = null;
   private phraseShownThisTurn = false;
   private confusionSent = false;
@@ -259,6 +265,11 @@ export class LessonController {
         onInputText: (t) => this.onInputText(t),
         onOutputText: (t) => this.onOutputText(t),
         onToolCall: (calls) => this.onToolCalls(calls),
+        onToolCallArrived: (calls) => {
+          // Note now whether David had said real words: by the time the call runs the turn may be over.
+          const heard = hasRealWords(`${this.curYou?.text ?? ''} ${this.lastYou}`);
+          for (const c of calls) this.heardAtCall.set(c.id, heard);
+        },
         onStatus: (st, detail) => {
           if (st === 'reconnecting') this.setState('reconnecting', ''); // no visible break
           else if (st === 'live' && this.state === 'reconnecting') this.setState('live', '');
@@ -468,6 +479,15 @@ export class LessonController {
     const m = this.memory!;
     switch (c.name) {
       case 'record_result': {
+        // The app checks that David actually said something: a noise is not an answer.
+        const heard = this.heardAtCall.get(c.id) ?? true;
+        this.heardAtCall.delete(c.id);
+        if (this.heardTranscripts && !heard) {
+          return {
+            result: 'not saved',
+            reason: 'The app heard no words from David since your last turn, only noise. Do not mark this as right or wrong. Ask him once, briefly, to say it again.',
+          };
+        }
         const r = await m.recordResult({ item: String(a.item ?? ''), correct: !!a.correct, said: a.said, english: a.english });
         this.showPhrase(r.item.article ? `${r.item.article} ${r.item.german}` : r.item.german, r.item.english);
         return { result: 'saved', created_new_item: r.created };
@@ -539,6 +559,7 @@ export class LessonController {
       this.lines.push(this.curYou);
     }
     this.curYou.text += t;
+    if (t.trim()) this.heardTranscripts = true;
     this.ui.transcript(this.lines);
     // App-level safety net: on any sign of confusion, tell the model to drop back to English.
     if (!this.confusionSent && isConfused(this.curYou.text)) {
@@ -563,6 +584,8 @@ export class LessonController {
   private onTurnComplete(): void {
     const tutorText = this.curTutor?.text ?? '';
     this.closeTutorLine();
+    this.lastYou = ''; // the tutor has answered; the next result needs new words from David
+    void this.checkUnknownWords(tutorText);
     if (!this.phraseShownThisTurn && tutorText) {
       const p = pickGermanPhrase(tutorText);
       if (p) this.ui.phrase(p);
@@ -577,8 +600,24 @@ export class LessonController {
 
   private closeYouLine(): void {
     this.confusionSent = false;
-    if (this.curYou) this.curYou.text = this.curYou.text.trim();
+    if (this.curYou) {
+      this.curYou.text = this.curYou.text.trim();
+      this.lastYou = `${this.lastYou} ${this.curYou.text}`.trim();
+    }
     this.curYou = null;
+  }
+  /** Outside new material, warn the tutor when it uses German David hasn't been taught. */
+  private async checkUnknownWords(tutorText: string): Promise<void> {
+    if (!tutorText || !this.clock || !this.plan || !this.live) return;
+    const part = this.clock.currentPart;
+    if (!part || part.id === 'new') return;
+    if (performance.now() - this.lastUnknownWarn < 120_000) return;
+    const known = (await db.allItems()).map((i) => `${i.article ?? ''} ${i.german}`);
+    const words = untaughtGerman(tutorText, known);
+    if (words.length >= 2) {
+      this.lastUnknownWarn = performance.now();
+      this.live?.sendText(appMsg.unknownWords(words.slice(0, 5)));
+    }
   }
   private closeTutorLine(): void {
     if (this.curTutor) this.curTutor.text = this.curTutor.text.trim();

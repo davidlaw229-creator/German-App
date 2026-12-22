@@ -129,6 +129,8 @@ export interface LessonContext {
   lastPracticeSentence?: string;
   weak: Item[];
   solid: Item[];
+  /** every word or phrase David has been taught */
+  known: Item[];
 }
 
 /** Items a lesson taught or tested. */
@@ -164,5 +166,6 @@ export async function buildContext(now = new Date(), focusIds?: Set<string>): Pr
     lastPracticeSentence: last?.practiceSentence,
     weak: items.filter(isWeak),
     solid: items.filter(isSolid),
+    known: items,
   };
 }
