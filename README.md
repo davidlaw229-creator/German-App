@@ -20,6 +20,7 @@ A 30-minute spoken German lesson every day, on your phone. Speak English, German
 - Before Start, pick a **topic** (default: the next one). During a lesson, tap the **part name** to jump to any part.
 - **Progress → a past lesson → Practise these words again** redoes that lesson.
 - Interrupt the tutor any time; it stops at once. If it cuts you off while you think, raise *Pause before my turn ends* in Settings.
+- **Cards** tab: a quick flashcard review with no tutor (free). **📖 Words** on the lesson screen: your word list; drag it anywhere, tap a word to hear it. After each lesson you get a notification with the words to learn (turn it on from the front page or Settings; on iPhone the app must be on the Home Screen).
 - Noisy room, or every sound taken as an answer? On the Lesson screen tap *✋ Hold to talk* (before or during a lesson): the tutor then hears you only while you hold the blue button. *🎙 Hands-free* switches back. *Ignore background noise* in Settings is on by default.
 - A call or app switch pauses the lesson; tap **Resume**.
 - **Progress** shows topics, weak items and history; *Export to Markdown*.

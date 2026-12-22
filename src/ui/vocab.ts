@@ -6,6 +6,7 @@ import { db } from '../data/db';
 import { isWeak, type Item } from '../lesson/srs';
 import { TOPICS } from '../lesson/topics';
 import { h } from './dom';
+import { canSpeak, sayGerman } from './speak';
 
 const POS_KEY = 'gt.vocabPos';
 export const ITEMS_CHANGED = 'gt-items';
@@ -54,13 +55,17 @@ export function vocabWidget(): HTMLElement {
       return;
     }
     const today = new Date().toDateString();
-    const row = (i: Item) =>
-      h(
+    // Tap a word to hear it.
+    const row = (i: Item) => {
+      const text = `${i.article ? `${i.article} ` : ''}${i.german}`;
+      return h(
         'div',
-        { class: `vocab-row${isWeak(i) ? ' weak' : ''}`, title: TOPICS[i.topic - 1]?.title ?? '' },
-        h('span', { class: 'de' }, `${i.article ? `${i.article} ` : ''}${i.german}`),
+        { class: `vocab-row${isWeak(i) ? ' weak' : ''}`, title: TOPICS[i.topic - 1]?.title ?? '', onclick: () => sayGerman(text) },
+        h('span', { class: 'de' }, text),
         h('span', { class: 'en' }, i.english),
+        canSpeak() ? h('span', { class: 'vocab-say', 'aria-hidden': 'true' }, '🔊') : null,
       );
+    };
     const fresh = items.filter((i) => new Date(i.createdAt).toDateString() === today);
     const older = items.filter((i) => !fresh.includes(i));
     list.replaceChildren(

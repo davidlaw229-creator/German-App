@@ -82,3 +82,14 @@ details summary { cursor: pointer; padding: 6px 0; }
 .vocab-row .en { color: var(--text); font-size: 15px; }
 .vocab-row.weak .de::after { content: '  ⚠'; color: var(--stop); font-weight: 400; }
 .banner.words { background: #1d3a2c; border-color: #2fa36b; color: var(--text); display: flex; flex-direction: column; gap: 4px; }
+.cards { display: flex; flex-direction: column; gap: 14px; padding: 12px; }
+.card-count { color: var(--muted); text-align: center; }
+.flash { background: var(--panel); border-radius: 18px; padding: 28px 18px; min-height: 220px; display: flex; flex-direction: column; justify-content: center; gap: 14px; text-align: center; }
+.card-en { font-size: 28px; font-weight: 600; }
+.card-answer { justify-content: center; align-items: center; gap: 10px; }
+.card-de { font-size: 32px; font-weight: 700; color: var(--accent); }
+.card-hear { padding: 8px 12px; font-size: 22px; }
+.card-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vocab-row { position: relative; }
+.vocab-say { position: absolute; right: 0; top: 6px; padding: 6px 10px; font-size: 18px; background: transparent; }
+.center { text-align: center; }

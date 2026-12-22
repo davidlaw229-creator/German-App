@@ -13,6 +13,8 @@ const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, de
 // Record phone notifications (the test server is plain http, so stand in for the service worker).
 await ctx.addInitScript(() => {
   window.__notes = [];
+  window.__said = [];
+  if (window.speechSynthesis) SpeechSynthesis.prototype.speak = (u) => window.__said.push(`${u.text}|${u.lang}`);
   // Headless Chromium always answers "denied"; act like a phone that has not been asked yet.
   let perm = localStorage.getItem('__perm') ?? 'default';
   Object.defineProperty(Notification, 'permission', { get: () => perm });
@@ -333,6 +335,33 @@ await page.waitForTimeout(1200);
 (await page.textContent('.part > span')).startsWith('Lesson 3') ? ok('after a lesson, title goes to the next lesson (3)') : fail(`title after end ${await page.textContent('.part > span')}`);
 const list = await page.locator('.part > select option').allTextContents();
 list.length === 3 && list[0].startsWith('Lesson 1 ·') && list[1].startsWith('Lesson 2 ·') && list[2].startsWith('Lesson 3 · next') ? ok(`lesson list in order: ${list.join(' | ')}`) : fail(`list ${list.join(' | ')}`);
+
+// Tap a word in My words to hear it
+await page.waitForTimeout(1200);
+await page.click('.vocab-fab');
+await page.waitForTimeout(300);
+await page.click('.vocab-row:has-text("Guten Tag")');
+(await page.evaluate(() => window.__said)).includes('Guten Tag|de-DE') ? ok('tapping a word says it in German') : fail(`said ${await page.evaluate(() => window.__said)}`);
+await page.click('.vocab-close');
+
+// Quick flashcards
+await page.click('nav >> text=Cards');
+await page.waitForTimeout(400);
+const total = Number((await page.textContent('.card-count')).match(/of (\d+)/)[1]);
+total >= 2 ? ok(`flashcards ready (${total} cards)`) : fail(`cards ${total}`);
+const en1 = await page.textContent('.card-en');
+!(await page.isVisible('.card-de')) ? ok(`card shows English first ("${en1}")`) : fail('German visible too early');
+await page.click('button:has-text("Show German")');
+const de1 = await page.textContent('.card-de');
+(await page.isVisible('.card-de')) && (await page.evaluate(() => window.__said)).some((s) => s.startsWith(de1)) ? ok(`"Show German" reveals and says it ("${de1}")`) : fail('reveal/speak failed');
+const before1 = await page.evaluate((g) => new Promise((res) => { const r = indexedDB.open('german-tutor'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => res(q.result.find((i) => g.endsWith(i.german))); }; }), de1);
+await page.click('button:has-text("✗ Missed")');
+await page.waitForTimeout(300);
+const after1 = await page.evaluate((g) => new Promise((res) => { const r = indexedDB.open('german-tutor'); r.onsuccess = () => { const q = r.result.transaction('items').objectStore('items').getAll(); q.onsuccess = () => res(q.result.find((i) => g.endsWith(i.german))); }; }), de1);
+after1.wrong === before1.wrong + 1 ? ok('a missed card is saved (comes back next lesson)') : fail('miss not saved');
+for (let i = 1; i < total; i++) { await page.click('button:has-text("Show German")'); await page.click('button:has-text("✓ Knew it")'); await page.waitForTimeout(150); }
+await page.screenshot({ path: 'e2e/10-cards-done.png' });
+(await page.textContent('main')).includes(`Done: ${total - 1} of ${total} known`) ? ok('round summary shown') : fail(`summary ${await page.textContent('main')}`);
 
 // key appears nowhere except localStorage
 const hosts = [...new Set(requests.map((u) => new URL(u).host))];
