@@ -78,6 +78,7 @@ export class LessonController {
       this.live?.sendAudio(this.holdMode && !this.holding ? silenceLike(b64) : b64);
     };
     this.audio.onLevel = (l) => this.ui.micLevel(l);
+    this.audio.onMicChange = () => this.emit();
     this.audio.onMicLost = () => {
       if (this.isActive()) void this.pause('The microphone stopped. Tap Resume to continue.');
     };
@@ -102,6 +103,10 @@ export class LessonController {
   /** Talk button released: silence follows, so Google ends David's turn. */
   talkEnd(): void {
     this.holding = false;
+  }
+
+  get micName(): string {
+    return this.audio.micName;
   }
 
   get currentState(): LessonState {

@@ -219,7 +219,7 @@ function render(s: Snapshot): void {
   if (busy || s.state === 'paused') {
     u.clock.textContent = formatClock(s.partRemainingMs);
     const dot = h('span', { class: `dot ${s.state === 'live' ? '' : 'wait'}` });
-    u.sub.replaceChildren(h('span', {}, dot, s.state === 'live' ? 'Listening' : s.state === 'paused' ? 'Paused' : 'Connecting'), h('span', {}, `Lesson ${formatClock(s.lessonRemainingMs)} left`));
+    u.sub.replaceChildren(h('span', {}, dot, s.state === 'live' ? `Listening${micShort()}` : s.state === 'paused' ? 'Paused' : 'Connecting'), h('span', {}, `Lesson ${formatClock(s.lessonRemainingMs)} left`));
   }
   u.msg.textContent = s.message;
   u.msg.className = `msg ${s.state === 'error' ? 'err' : ''}`;
@@ -277,4 +277,10 @@ function syncTalkMode(running: boolean): void {
   const mode = getSettings().talkMode;
   for (const b of u.talkMode.querySelectorAll('button')) b.classList.toggle('on', b.dataset.mode === mode);
   u.talkBtn.style.display = running && mode === 'hold' ? '' : 'none';
+}
+
+/** " · AirPods Pro" — which microphone the lesson is using, so you can see it picked the right one. */
+function micShort(): string {
+  const n = (controller?.micName ?? '').replace(/\s*\(.*\)$/, '').trim();
+  return n ? ` · 🎤 ${n.length > 14 ? `${n.slice(0, 13)}…` : n}` : '';
 }

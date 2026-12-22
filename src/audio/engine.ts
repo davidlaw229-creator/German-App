@@ -19,6 +19,15 @@ export class AudioEngine {
   onLevel: (level: number) => void = () => {};
   onStateChange: (s: AudioContextState | 'interrupted') => void = () => {};
   onMicLost: () => void = () => {};
+  /** Called when the microphone in use changes (e.g. AirPods put in). */
+  onMicChange: () => void = () => {};
+  private chosenDevice = '';
+  private watchingDevices = false;
+
+  /** Name of the microphone in use, e.g. "AirPods Pro" or "iPhone Microphone". */
+  get micName(): string {
+    return this.stream?.getAudioTracks()[0]?.label ?? '';
+  }
 
   /** Must be called from a tap (user gesture). */
   async start(deviceId: string): Promise<void> {
@@ -50,6 +59,22 @@ export class AudioEngine {
   }
 
   private async openMic(deviceId: string): Promise<void> {
+    this.chosenDevice = deviceId;
+    if (!this.watchingDevices && navigator.mediaDevices?.addEventListener) {
+      this.watchingDevices = true;
+      // AirPods connected or removed while the app is open: move to the phone's current microphone.
+      let t: number | undefined;
+      navigator.mediaDevices.addEventListener('devicechange', () => {
+        clearTimeout(t);
+        t = window.setTimeout(() => {
+          if (!this.stream || this.chosenDevice) return;
+          this.stopMic();
+          void this.openMic('')
+            .then(() => this.onMicChange())
+            .catch(() => this.onMicLost());
+        }, 800);
+      });
+    }
     const audio: MediaTrackConstraints = {
       echoCancellation: true,
       noiseSuppression: true,
@@ -81,7 +106,7 @@ export class AudioEngine {
     track.onended = () => {
       if (this.stream?.getAudioTracks()[0] !== track) return;
       this.stopMic();
-      void this.openMic('').catch(() => this.onMicLost());
+      void this.openMic('').then(() => this.onMicChange()).catch(() => this.onMicLost());
     };
     // Worklet must be pulled by the graph; route through a muted gain so nothing is heard.
     const mute = ctx.createGain();
