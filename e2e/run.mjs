@@ -171,6 +171,12 @@ await page.selectOption('.part > select', { label: 'Wrap-up' });
 await page.waitForTimeout(300);
 (await page.textContent('.part > span')).startsWith('Wrap-up') ? ok('part picker jumps to Wrap-up') : fail(`part ${await page.textContent('.part > span')}`);
 s4.sent.some((m) => m.realtimeInput?.text?.includes('Switch now to: Wrap-up')) ? ok('model told about the part change') : fail('no part-change message');
+// tutor uses German David hasn't learnt -> the app tells it to explain
+s4.ws.send(JSON.stringify({ serverContent: { outputTranscription: { text: 'Möchten Sie einen Kaffee mit Milch?' } } }));
+s4.ws.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+await page.waitForTimeout(400);
+s4.sent.some((m) => m.realtimeInput?.text?.includes('has not learnt: möchten')) ? ok('untaught words flagged to the tutor') : fail('untaught words not flagged');
+s4.sent[0].setup.systemInstruction.parts[0].text.includes('Words David has learnt (use only these') ? ok('tutor gets the list of learnt words') : fail('no learnt-words list');
 
 // Restart: ends lesson 2 and starts a new one
 s4.ws.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'x1', name: 'add_item', args: { german: 'Danke', english: 'thanks' } }] } }));
